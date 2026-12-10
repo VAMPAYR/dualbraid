@@ -1,0 +1,58 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 Negative Control NEG-04: Unconfirmed Pending Persistence    *)
+(* Linked goal / threat: FG-07, TM-012 (SPEC-Sec.7.1, ePrint 2026/727 Sec 3.2.1) *)
+(* Vulnerability: Persisting an unconfirmed PendingSession before CTX opens   *)
+(*   exposes prekey/pending secrets upon compromise of durable storage        *)
+(* Expected ProVerif 2.05 outcome: RESULT ... is false (explicit attack!)     *)
+(* ========================================================================== *)
+
+type scalar_t.
+type dh_pk_t.
+type key_t.
+type nonce_t.
+type ss_t.
+
+free net: channel.
+free spk_sk_r: scalar_t [private].
+
+const LBL_INIT: bitstring.
+const LBL_CTX: bitstring.
+
+fun dh_pk(scalar_t): dh_pk_t.
+fun dh_shared(scalar_t, dh_pk_t): ss_t.
+equation forall a: scalar_t, b: scalar_t;
+  dh_shared(a, dh_pk(b)) = dh_shared(b, dh_pk(a)).
+
+fun init_mk(bitstring, bitstring, ss_t): key_t.
+fun ctx_seal(bitstring, bitstring, key_t, nonce_t, bitstring): bitstring.
+reduc forall lbl: bitstring, sid_v: bitstring, k: key_t, n: nonce_t, pt: bitstring;
+  ctx_open(lbl, sid_v, k, n, ctx_seal(lbl, sid_v, k, n, pt)) = pt.
+
+table persisted_pending(bitstring, key_t, scalar_t).
+
+event PersistedUnconfirmed(bitstring).
+
+(* Safety claims that FAIL when PendingSession is persisted before CTX verifies *)
+query attacker(spk_sk_r).
+query sid_v: bitstring; event(PersistedUnconfirmed(sid_v)).
+
+let UnsafeResponderPersistPending =
+  in(net, (sid_v: bitstring, ek_pk_i: dh_pk_t, n0: nonce_t, rec: bitstring));
+  let dh2 = dh_shared(spk_sk_r, ek_pk_i) in
+  let mk0 = init_mk(LBL_INIT, sid_v, dh2) in
+  (* BUG: persists unconfirmed pending session + fallback prekey BEFORE ctx_open! *)
+  event PersistedUnconfirmed(sid_v);
+  insert persisted_pending(sid_v, mk0, spk_sk_r);
+  let pt0 = ctx_open(LBL_CTX, sid_v, mk0, n0, rec) in
+  0.
+
+let DiskStateCompromise =
+  get persisted_pending(sid_v, mk0, spk_stored) in
+  out(net, (sid_v, mk0, spk_stored)).
+
+process
+  out(net, dh_pk(spk_sk_r));
+  (
+    UnsafeResponderPersistPending
+  | DiskStateCompromise
+  )

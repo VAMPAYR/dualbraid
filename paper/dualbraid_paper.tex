@@ -1,0 +1,755 @@
+\documentclass[conference,10pt]{IEEEtran}
+
+% Core mathematical, algorithmic, tabular, and typographic packages
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts,amsthm}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\hypersetup{
+  pdftitle={DualBraid: Heterogeneous Dual-Cadence Multi-Post-Quantum Sparse Ratcheting Under Bounded Memory},
+  pdfauthor={Albaraa Mesawi},
+  pdfsubject={Post-Quantum Cryptography, Asynchronous Secure Messaging, Constant-Time Systems},
+  pdfkeywords={post-quantum cryptography, secure messaging, sparse ratchet, HQC, ML-KEM, FrodoKEM, Cauchy erasure coding, constant-time}
+}
+
+% Theorem environments (IEEE standard styling)
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+
+% Clean macros
+\newcommand{\GF}[1]{\mathrm{GF}(#1)}
+\newcommand{\BraidF}{\mathsf{Braid\text{-}F}}
+\newcommand{\BraidS}{\mathsf{Braid\text{-}S}}
+\newcommand{\SHAKE}{\mathrm{SHAKE256}}
+\newcommand{\Adv}{\mathbfAdv}
+\renewcommand{\Adv}{\mathbf{Adv}}
+
+\definecolor{dbBlue}{HTML}{1B4F72}
+\definecolor{dbTeal}{HTML}{117A65}
+\definecolor{dbAmber}{HTML}{B9770E}
+\definecolor{dbRed}{HTML}{922B21}
+\definecolor{dbSlate}{HTML}{2C3E50}
+\definecolor{dbLight}{HTML}{F4F6F7}
+
+\begin{document}
+
+\title{DualBraid: Heterogeneous Dual-Cadence Multi-Post-Quantum\\Sparse Ratcheting Under Bounded Memory}
+
+\author{%
+  \IEEEauthorblockN{Albaraa Mesawi}%
+  \IEEEauthorblockA{Independent Researcher\\
+  \url{https://github.com/VAMPAYR/dualbraid}}%
+}
+
+\maketitle
+
+\begin{abstract}
+Asynchronous secure messaging protocols increasingly deploy post-quantum ratchets built on ML-KEM to counter harvest-now, decrypt-later adversaries. Relying on one structured-lattice assumption creates single-family concentration risk, yet pairing ML-KEM with an independent backup mechanism such as HQC-256 or eFrodoKEM-1344 enlarges key-exchange objects by $6.9\times$ to $13.8\times$, stalling fast lattice post-compromise healing inside monolithic hybrid ratchets. We present \textsc{DualBraid}, a heterogeneous dual-cadence sparse ratchet that decouples a fast ML-KEM-1024 plus X25519 braid from a slow HQC-256 or eFrodoKEM-1344 backup braid over fixed-size encrypted header slots. \textsc{DualBraid} integrates closed-form $O(s^2)$ table-free $\GF{2^{16}}$ Cauchy erasure decoding, an integer stall-isolation scheduler, a depth-32 forward-secure Goldreich-Goldwasser-Micali (GGM) binary tree combiner, encrypted outer metadata guarded by a 128-bit anti-flood MAC, and 256-bit CMT-4 committing authenticated encryption. We prove five core theorems covering $\GF{2^8}$ MDS impossibility and $\GF{2^{16}}$ sufficiency, bounded persistent and $O(s \cdot w)$ transient memory, exact two-dimensional commutativity up to $2^{32}-2$ epochs per braid, scheduler termination with $5/7$ poison isolation, and multi-regime (Q)ROM security, backed by mechanized verification in Lean~4 and ProVerif~2.05. Across bandwidth-constrained ablations ($B \in \{64, 128, 256\}$~B), \textsc{DualBraid} accelerates primary post-compromise healing by $3.92\times$ to $8.58\times$ over monolithic multi-PQ ratchets while staying within $1.28\times$ to $1.65\times$ of single-PQ SPQR. Our zero-unsafe pure-Rust implementation compiles to \texttt{x86\_64} and \texttt{wasm32} with zero secret branches across 17 audited constant-time kernels, cuts worst-case erasure-decode heap by $19.4\times$ to $29.1\times$, rejects $100{,}000$ hostile flood frames without false accepts, and incurs zero deadlocks across correlated burst-loss sweeps and 500-message bidirectional outages.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Post-quantum cryptography, asynchronous secure messaging, post-compromise security, hybrid KEM ratchet, HQC-256, eFrodoKEM-1344, Cauchy erasure coding, constant-time verification.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+End-to-end encrypted messaging applications protect billions of daily conversations over unreliable, asynchronous mobile links where endpoints sleep for hours and packets arrive dropped, duplicated, or out of order. Classical protocols such as Signal's Double Ratchet pair elliptic-curve Diffie-Hellman (X25519~\cite{rfc7748}) with symmetric hash chains to provide \emph{forward secrecy} (FS) and \emph{post-compromise security} (PCS). Because Shor's algorithm breaks elliptic-curve discrete logarithms once fault-tolerant quantum computers exist, an adversary who archives encrypted traffic today can decrypt historical transcripts later, a threat known as \emph{harvest-now, decrypt-later} (HNDL).
+
+To counter HNDL attacks, Apple's iMessage PQ3~\cite{linker2024pq3}, Signal's Sparse Post-Quantum Ratchet (SPQR)~\cite{signal2025spqr}, and Sparse Continuous Key Agreement (SCKA)~\cite{auerbach2025scka} incorporate NIST's standardized structured-lattice key encapsulation mechanism, ML-KEM~\cite{nist2024fips203}. Because ML-KEM-1024 public keys and ciphertexts measure $1{,}568$~B each ($49\times$ larger than $32$~B X25519 keys), SPQR and SCKA distribute each key-exchange object across many small per-message header slots using erasure codes.
+
+\subsection{Motivation: Why Multi-PQ Diversity Fails in Monolithic Ratchets}
+Deploying ML-KEM alone eliminates classical elliptic-curve exposure while introducing \emph{single-family post-quantum concentration risk}. Every ML-KEM parameter set relies on Module Learning With Errors (MLWE) over algebraic cyclotomic rings. Recent cryptanalytic history demonstrates the hazard of resting decades of confidential archives on one structured algebraic family: quasipolynomial structural distinguishers and key-recovery refinements weakened Classic McEliece~\cite{ghoshal2026mceliece,weis2026mceliece} (prompting BSI advisories against new Classic McEliece deployments~\cite{bsi2026mceliece}), while exploratory quantum algorithms continue probing ideal and module lattice structure~\cite{anthropic2026galactic}. Because HNDL recording happens continuously and global protocol migrations require five to ten years, waiting until a cryptanalytic breakthrough publishes leaves years of prior traffic permanently exposed. High-assurance messaging therefore benefits from \emph{cryptographic family diversity}, pairing ML-KEM-1024 with an independent NIST Level~5 hardness family: NIST's Round~4 code-based standard HQC-256~\cite{nist2025hqc} or ISO's conservative unstructured-LWE mechanism eFrodoKEM-1344~\cite{iso2026frodokem,glabush2025efrodo}.
+
+However, combining heterogeneous post-quantum KEMs inside a bandwidth-constrained ratchet confronts an acute \emph{heterogeneous size cliff}:
+\begin{itemize}
+  \item \textbf{ML-KEM-1024 (structured lattice):} $1{,}568$~B public key and $1{,}568$~B ciphertext ($3{,}136$~B round trip).
+  \item \textbf{HQC-256 (code-based):} $7{,}237$~B public key and $14{,}421$~B ciphertext ($21{,}658$~B round trip, $6.9\times$ total and $9.2\times$ ciphertext expansion).
+  \item \textbf{eFrodoKEM-1344 (unstructured LWE):} $21{,}520$~B public key and $21{,}632$~B ciphertext ($43{,}152$~B round trip, $13.8\times$ expansion).
+\end{itemize}
+
+Coupling both KEMs inside a single monolithic epoch forces fast lattice PCS to stall behind massive backup transfers, inflating primary healing latency by $3.92\times$ to $8.58\times$ at per-message header budgets $B \in \{64, 128, 256\}$~B (up to $1{,}118$ to $2{,}038$ messages per epoch at $B = 64$~B). Conversely, deploying a single-family HQC-256 ratchet~\cite{juaneda2025rhqc} forfeits fast lattice healing and concentrates trust solely in a newer code-based standard. Moreover, $\GF{2^8}$ Reed-Solomon erasure coding fails algebraically on large backup KEMs at tight budgets: splitting a $14{,}421$~B HQC-256 ciphertext or a $21{,}632$~B eFrodoKEM-1344 ciphertext into $44$~B payloads at $B = 64$~B requires $k = 328$ and $k = 492$ chunks, exceeding the linear MDS ceiling $k \le 255$ over $\GF{2^8}$. Finally, compiler-induced timing attacks on optimized HQC Reed-Muller decoding~\cite{dong2026hqc} and single-coordinate Fujisaki-Okamoto (FO) key-recovery exploits~\cite{das2026unverified} show that protocol theorems require assembly-level constant-time enforcement.
+
+\subsection{Research Questions and Architectural Insight}
+This work answers four research questions:
+\begin{enumerate}
+  \item \textbf{RQ1 (Decoupled Cadence):} Can an asynchronous ratchet match single-PQ lattice healing latency closely while running an independent non-lattice backup KEM under strictly bounded persistent and transient memory?
+  \item \textbf{RQ2 (Order Independence and Scalability):} How can two asynchronous braids commit in arbitrary order over lossy, reordered links without key-schedule forks, epoch-count cliffs, outer-header metadata leakage, or deep-outage deadlocks?
+  \item \textbf{RQ3 (Coding, Complexity, and Verification):} What field size, erasure-decoding algorithm, and scheduling rule guarantee exact reconstruction, sub-cap transient RAM, and poison isolation?
+  \item \textbf{RQ4 (Constant-Time Assurance and Portability):} Can a zero-unsafe pure-Rust implementation pass dual-profile LLVM IR and \texttt{x86\_64} assembly verification across all secret-dependent kernels while compiling cleanly to zero-float WebAssembly?
+\end{enumerate}
+
+The unifying idea of \textsc{DualBraid} is \emph{heterogeneous dual-cadence braiding}. Rather than serializing fast and slow key exchanges into one monolithic transaction, \textsc{DualBraid} runs two algebraically independent braids in parallel inside every session: a fast structured-lattice braid ($\BraidF$: ML-KEM-1024 + X25519) heals every few dozen messages, while a slow backup braid ($\BraidS$: HQC-256 or eFrodoKEM-1344) heals continuously in the background every several hundred messages. Both braids interleave single erasure-coded chunks into identical fixed-size encrypted header slots using a fair integer scheduler with idle-slot absorption and stall backoff. Every outer header encrypts its counters and ephemeral key under a ratcheted protection key guarded by a 128-bit anti-flood MAC, while each braid derives forward-secure combiner leaves from a depth-32 binary tree so concurrent commits commute bit-for-bit across up to $4.29 \times 10^9$ epochs.
+
+\subsection{Summary of Contributions}
+\begin{itemize}
+  \item \textbf{Protocol Architecture (Section~\ref{sec:protocol}):} Complete specification of \textsc{DualBraid}, combining $O(s^2)$ table-free $\GF{2^{16}}$ Cauchy decoding, integer stall isolation, Generator-owned $+2$ resynchronization, a depth-32 GGM tree combiner with cross-coordinate pre-derivation, encrypted outer headers with a 128-bit anti-flood MAC, and 256-bit CMT-4 CTX AEAD, illustrated via an Alice-to-Bob walkthrough.
+  \item \textbf{Formal Analysis and Mechanized Verification (Section~\ref{sec:theory}):} Five theorems establishing $\GF{2^8}$ coding impossibility and $\GF{2^{16}}$ sufficiency, strict persistent and $O(s \cdot w)$ transient memory bounds, exact 2D tree commutativity, scheduler termination and $5/7$ poison isolation, and multi-regime (Q)ROM security, backed by standalone mechanized verification.
+  \item \textbf{Constant-Time Pure-Rust and WebAssembly Core (Section~\ref{sec:impl}):} Zero-unsafe, zero-float implementation passing dual-profile LLVM IR and \texttt{x86\_64} assembly checks across 17 hardened kernels (plus 6 live negative controls), exhaustive 37,621-byte FO ciphertext mutation tests, and byte-identical WebAssembly parity.
+  \item \textbf{Matched Ablations and Adversarial Stress Evaluation (Section~\ref{sec:eval}):} Unified discrete-event ablations across five header budgets, live-cryptography burst-loss, bidirectional-outage, and flood stress suites, encrypted header uniformity audits, and multi-epoch native-vs-WASM benchmarks.
+\end{itemize}
+
+\begin{table*}[t]
+\centering
+\caption{Qualitative Comparison of Post-Quantum Asynchronous Messaging Ratchets}
+\label{tab:related}
+\scriptsize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{1.8cm}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{2.0cm}@{}}
+\toprule
+\textbf{Protocol} & \textbf{PQ Families} & \textbf{Cadence} & \textbf{Erasure Coding} & \textbf{Header Privacy / Flood Guard} & \textbf{Formal Analysis} & \textbf{CT ASM / WASM} \\
+\midrule
+Apple PQ3~\cite{linker2024pq3} & Single (ML-KEM) & Periodic ($\sim$50 msgs) & None (full KEM) & Transport-bound & Tamarin (symbolic) & Closed / No \\
+Triple Ratchet~\cite{dodis2025tripleratchet} & Single (ML-KEM) & Per-turn hybrid & None (full KEM) & Standard AEAD & Game-based (UC) & No / No \\
+SCKA / SPQR~\cite{auerbach2025scka,signal2025spqr} & Single (ML-KEM) & Single sparse & $\GF{2^8}$ / Fountain & Signal Header Enc. & Composed State & F* \texttt{libcrux} / Yes \\
+RHQC~\cite{juaneda2025rhqc} & Single (HQC) & Single-family & None (full KEM) & Standard AEAD & Game-based (ROM) & No / No \\
+Monolithic Hybrid & Dual (ML-KEM+Bk) & Coupled epoch & $\GF{2^{16}}$ (if sparse) & Standard AEAD & Combiner reduction & Unverified / No \\
+\textbf{\textsc{DualBraid} (Ours)} & \textbf{Dual (ML-KEM + HQC or eFrodo)} & \textbf{Decoupled dual cadence} & \textbf{Table-free $O(s^2)$ $\GF{2^{16}}$ Cauchy} & \textbf{Encrypted outer + 128-bit Header MAC} & \textbf{(Q)ROM + Lean~4 + ProVerif} & \textbf{17 \texttt{x86\_64} kernels + \texttt{wasm32}} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Background and Related Work}
+\label{sec:related}
+
+\subsection{Post-Quantum Ratcheting and Sparse Key Agreement}
+Signal's classical Double Ratchet was recently mechanized in ProVerif by Cheval, Jacomme, and Richards~\cite{cheval2026doubleratchet}, exposing state-machine edge cases around skipped keys and unconfirmed epochs that guide our threat model. Apple's iMessage PQ3~\cite{linker2024pq3} introduced periodic whole-key ML-KEM rekeying, while Dodis et al.~\cite{dodis2025tripleratchet} proposed Triple Ratchet to improve hybrid bandwidth. Auerbach et al.~\cite{auerbach2025scka} formalized Sparse Continuous Key Agreement (SCKA) over bandwidth-constrained channels, motivating Signal's production SPQR deployment~\cite{signal2025spqr}. Juaneda et al.~\cite{juaneda2025rhqc} designed RHQC as a single-family code-based ratchet from HQC. Each system relies on one post-quantum hardness family per session; none addresses heterogeneous multi-PQ braiding, dual-cadence scheduling across a $13.8\times$ object-size gap, or $\GF{2^{16}}$ coding necessity (Table~\ref{tab:related}).
+
+\subsection{Hybrid KEM Combiners and Binding Security}
+Foundational combiner analyses by Giacon, Heuer, and Poettering~\cite{giacon2018combiners} and Bindel et al.~\cite{bindel2019hybrid} established split-key pseudorandomness as sufficient for IND-CCA preservation, underpinning X-Wing~\cite{barbosa2024xwing}, RFC~10024 for hybrid TLS~1.3~\cite{rfc10024}, and the IRTF CFRG hybrid-KEM specification~\cite{connolly2026hybridkems}. Cremers, Dax, and Medinger~\cite{cremers2024kems} and Schmieg~\cite{schmieg2024unbindable} showed that ML-KEM fails malicious key binding when implementations retain expanded decapsulation keys rather than canonical seeds. Kr\"amer, Struck, and Weish\"aupl~\cite{kraemer2025binding}, Alagic, Bajaj, and Kocoglu~\cite{alagic2025bestofboth}, Palaniswamy and Palmieri~\cite{palaniswamy2026panther}, and Gupta and Rana~\cite{gupta2026downgrade} established that robust hybrid combiners require seed-only key storage and full-transcript hashing of public keys and ciphertexts. \textsc{DualBraid} enforces seed-only private key storage and full per-braid transcript binding while keeping fast and slow key schedules algebraically decoupled.
+
+\subsection{Committing AEAD, Decryption Failures, and Constant-Time PQC}
+Standard AEAD modes such as AES-GCM and ChaCha20-Poly1305 lack key commitment, admitting invisible-salamander collisions~\cite{dodis2019salamanders}, multi-key forgeries~\cite{albertini2020noncommitting}, and partitioning oracle attacks~\cite{len2020partitioning,grubbs2021robust}. Bellare and Hoang~\cite{bellare2022cmt} formalized the CMT-1 through CMT-4 hierarchy (standardized in RFC~9771~\cite{rfc9771}), and Chan and Rogaway~\cite{chan2022ctx} introduced the CTX transform achieving full CMT-4 security by committing to key, nonce, associated data, and authentication tag through a collision-resistant hash. Datta et al.~\cite{datta2026committing} demonstrated generic committing attacks against zero-padded sponges, motivating explicit big-endian length-prefixed $\SHAKE$~\cite{nist2015fips202}.
+
+On the primitive layer, decryption failure attacks~\cite{danvers2019failure,bindel2019dfr,hovelmanns2022failing,hovelmanns2025dishonest} and multi-instance degradation of unsalted code-based FO transforms~\cite{may2026multiinstance} motivate explicit per-epoch salting and tight failure bounds: Stehl\'e~\cite{stehle2026mlkemdfr} bounded ML-KEM-1024 decryption failure below $2^{-174.96}$, Annechini, Barenghi, and Pelosi~\cite{annechini2026hqcdfr} proved closed-form HQC-256 failure bounds ($\le 2^{-256}$), and Glabush et al.~\cite{glabush2025efrodo} formalized ephemeral eFrodoKEM-1344 ($\le 2^{-252.5}$). At the compiler layer, Dong and Guo~\cite{dong2026hqc} showed that optimizing compilers convert branch-free HQC Reed-Muller selection idioms into secret-dependent conditional jumps, and Das~\cite{das2026unverified} demonstrated full key recovery when even one ciphertext byte escapes FO verification. Physical side-channel analyses on HQC distance spectra~\cite{salom2026hqcsca}, polynomial multiplication~\cite{yap2026hqcpoly}, sparse-vector memory accesses~\cite{banegas2026hqcloadstore}, hardware masking~\cite{buschkowski2026hqcmasking}, and belief-propagation attacks on masked lattices~\cite{jahandideh2026kyberbp} establish the boundary between our software constant-time verification and hardware-level physical protections.
+
+\section{System Model, Adversary Model, and Design Goals}
+\label{sec:model}
+
+\subsection{System and Adversary Model}
+Two endpoints, Initiator ($I$, role bit $0$) and Responder ($R$, role bit $1$), exchange arbitrary-length application messages over an untrusted asynchronous channel exhibiting packet drop, correlated burst erasure, reordering, duplication, replay, and arbitrary bit-level injection. Sessions initialize via a PQXDH-style hybrid handshake combining classical identity and signed-prekey Diffie-Hellman exchanges ($\mathrm{DH}_1, \mathrm{DH}_2, \mathrm{DH}_3$ over X25519) with initial ML-KEM-1024 and backup KEM ($\mathrm{KEM}_S \in \{\text{HQC-256}, \text{eFrodoKEM-1344}\}$) encapsulations, followed by mandatory round-trip confirmation before entering the confirmed ratcheting state.
+
+We model an adaptive adversary $\mathcal{A}$ with five capabilities:
+\begin{enumerate}
+  \item \textbf{Active Dolev-Yao Network Control:} $\mathcal{A}$ intercepts, delays, reorders, duplicates, drops, alters, and injects arbitrary wire frames, including sustained flood traffic designed to exhaust endpoint CPU or memory or stall one braid.
+  \item \textbf{Adaptive Endpoint State Compromise:} At any epoch coordinate $(e_F^*, e_S^*)$, $\mathcal{A}$ may expose an endpoint's entire volatile state (root keys, tree frontiers, chain keys, header keys, seeds, and chunk buffers). $\mathcal{A}$ subsequently remains passive during an uncorrupted healing epoch (standard asynchronous PCS freshness), or retains compromised sending keys to inject authenticated Layer-2 chunk faults.
+  \item \textbf{Cryptanalytic Family Break:} $\mathcal{A}$ holds an unbounded oracle breaking either (a) classical elliptic-curve discrete logarithms (Shor's algorithm) \emph{together with} all structured-lattice assumptions (MLWE), \emph{or} (b) the backup post-quantum family ($\mathrm{KEM}_S$), while at least one post-quantum hardness family remains computationally secure.
+  \item \textbf{Software Cache and Timing Observer:} On native \texttt{x86\_64} platforms, $\mathcal{A}$ observes control-flow branches, conditional moves, variable-latency divisions, and secret-indexed memory loads inside audited software cryptographic kernels. Physical power/EM leakage~\cite{salom2026hqcsca,jahandideh2026kyberbp} and WebAssembly host JIT timing lie outside this software boundary (Section~\ref{sec:limitations}).
+  \item \textbf{Multi-Key and Context-Collision Oracles:} $\mathcal{A}$ attempts to construct ciphertexts opening validly under two distinct keys, nonces, or associated-data contexts (CMT-4 collisions).
+\end{enumerate}
+
+\subsection{Design Goals}
+\textsc{DualBraid} enforces five design goals:
+\begin{enumerate}
+  \item \textbf{Decoupled Multi-PQ Resilience:} Sustain fast lattice PCS via ML-KEM-1024 + X25519 alongside slower independent backup PCS via HQC-256 or eFrodoKEM-1344, ensuring security recovers after any single-family break.
+  \item \textbf{Bounded Persistent and Transient Memory:} Maintain hard deterministic ceilings on persistent endpoint state independent of session length $N$ and flood volume, while keeping transient erasure-decoding scratchpads strictly below the session RAM ceiling.
+  \item \textbf{Order Independence and Deep-Outage Liveness:} Guarantee bit-identical key convergence across arbitrary $(e_F, e_S)$ commit orderings for up to $2^{32}-2$ epochs per braid, isolate poisoned braids, and recover cleanly from bidirectional outages up to $1{,}024$ consecutive dropped messages per direction.
+  \item \textbf{Full Header Confidentiality, Anti-Flood Defense, and CMT-4 Commitment:} Encrypt both outer ratchet metadata and inner PQ slots, reject forged frames in $O(1)$ hash calls via a 128-bit outer-header MAC prior to metadata decryption or chain search, and bind full context via 256-bit CTX tags.
+  \item \textbf{Audited Constant-Time Core and Portability:} Eliminate secret branches, conditional moves, divisions, lookup tables, and floating-point operations across all 17 audited custom kernels on \texttt{x86\_64} with byte-identical pure-Rust portability to \texttt{wasm32}.
+\end{enumerate}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=0.8cm and 1.05cm,
+  box/.style={draw=dbSlate, rounded corners=3pt, thick, fill=dbLight, align=center, font=\scriptsize, inner sep=4.5pt},
+  braidF/.style={box, draw=dbBlue, fill=dbBlue!8, minimum width=3.1cm, minimum height=1.22cm},
+  braidS/.style={box, draw=dbTeal, fill=dbTeal!8, minimum width=3.1cm, minimum height=1.22cm},
+  sched/.style={box, draw=dbAmber, fill=dbAmber!10, minimum width=2.75cm, minimum height=1.32cm},
+  comb/.style={box, draw=dbSlate, fill=dbSlate!8, minimum width=3.45cm, minimum height=1.22cm},
+  aead/.style={box, draw=dbRed, fill=dbRed!8, minimum width=3.05cm, minimum height=1.32cm},
+  net/.style={box, draw=black!65, dashed, fill=white, minimum width=2.15cm, minimum height=1.32cm},
+  arr/.style={-{Stealth[length=2.1mm]}, thick, draw=dbSlate},
+  darr/.style={-{Stealth[length=2.1mm]}, thick, dashed, draw=dbBlue!85!black},
+  sarr/.style={-{Stealth[length=2.1mm]}, thick, dashed, draw=dbTeal!85!black}
+]
+  \node[braidF] (bf) {\textbf{Fast Braid ($\BraidF$)}\\ML-KEM-1024 + X25519\\$1.57$~KiB, $O(s^2)$ Cauchy\\Persistent Cap $\mathrm{Cap}_F$};
+  \node[braidS, below=0.82cm of bf] (bs) {\textbf{Slow Backup Braid ($\BraidS$)}\\HQC-256 ($14.1$~KiB) or\\eFrodoKEM-1344 ($21.1$~KiB)\\$O(s^2)$ Cauchy, Cap $\mathrm{Cap}_S$};
+
+  \node[sched, right=1.25cm of bf] (mux) {\textbf{Fair Multiplexer}\\50/50 Contention\\100\% Idle Absorb\\$3k$ Backoff ($1/8$)};
+  \node[comb, right=1.25cm of bs] (comb) {\textbf{Depth-32 Tree Combiner}\\GGM Frontiers $(CF, CS)$\\$O(\log e)\le 32$ Fast-Forward\\Domain-Separated $\SHAKE$};
+
+  \node[aead, right=1.35cm of mux] (aead) {\textbf{Enc.\ Header + CTX AEAD}\\44~B Enc.\ Meta + 16~B MAC\\$B$-B Enc.\ Slot ($HK$)\\256-Bit CMT-4 Tag};
+  \node[net, right=1.05cm of aead] (net) {\textbf{Untrusted Net}\\Drop / Burst\\Reorder / Dup\\Active Flood};
+
+  \draw[arr] (bf.east) -- node[above, font=\tiny] {chunk} (mux.west);
+  \draw[arr] (bs.east) -- ++(0.24,0) |- ($(mux.west)+(0,-0.32)$);
+
+  \draw[darr] (bf.south east) -- node[above right, pos=0.58, font=\tiny, inner sep=1pt] {$(ss_F, tx_F)$} (comb.north west);
+  \draw[sarr] (bs.east) -- node[below, font=\tiny] {$(ss_S, tx_S)$} (comb.west);
+
+  \draw[arr] (mux.east) -- node[above, font=\tiny] {1 chunk ($B$~B)} (aead.west);
+  \draw[arr] (aead.east) -- node[above, font=\tiny] {Frame} (net.west);
+
+  \draw[arr] (comb.east) -| node[below right, pos=0.17, font=\tiny] {$(CK, HK, HPK)$} (aead.south);
+
+  \begin{scope}[on background layer]
+    \node[draw=dbSlate!40, rounded corners=4pt, fill=dbLight!50, fit=(bf)(bs)(mux)(comb)(aead), inner sep=8pt, label={[font=\scriptsize\bfseries, text=dbSlate]above:DualBraid Endpoint Architecture (Immutable Suite \texttt{0x0101} or \texttt{0x0102})}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{Architecture of \textsc{DualBraid}. Two algebraically independent braids feed single $\GF{2^{16}}$ Cauchy chunks through an integer fair-contention multiplexer into fixed-length encrypted header slots alongside encrypted outer metadata and a 128-bit anti-flood header MAC. Completed epochs advance independent depth-32 forward-secure GGM tree frontiers that commute across arbitrary commit orders.}
+\label{fig:arch}
+\end{figure*}
+
+\section{The DualBraid Protocol}
+\label{sec:protocol}
+
+\subsection{Worked Walkthrough and Visual Intuition}
+\label{sec:walkthrough}
+Before stating wire formats and formal algorithms, we trace a concrete Alice-to-Bob session under the default mobile profile ($B = 128$~B slot, $w = 108$~B chunk payload, suite \texttt{0x0101}: ML-KEM-1024 + X25519 paired with HQC-256).
+
+\emph{1. Interleaving and Erasure Healing Without Retransmission:} At session start $(e_F, e_S) = (0, 0)$, Alice generates a fresh $1{,}568$~B ML-KEM-1024 public key ($k_F = \lceil 1568 / 108 \rceil = 15$ systematic chunks) and a fresh $7{,}237$~B HQC-256 public key ($k_{\mathrm{pk},S} = \lceil 7237 / 108 \rceil = 68$ chunks). On messages $1$ through $36$, the fair multiplexer alternates $50/50$: odd slots carry ML-KEM-1024 chunks, while even slots carry HQC-256 chunks. Because the proactive forward-error-correction burst is $\lceil 1.20 k \rceil$, Alice sends $18$ ML-KEM chunks ($15$ systematic plus $3$ Cauchy parity chunks) and pauses $\BraidF$ awaiting Bob's acknowledgment. Suppose a subway tunnel drops messages $5$ and $11$ (two fast systematic chunks). Bob still collects $15$ distinct fast chunks by message $34$ (13 systematic plus 2 Cauchy parity chunks), inverts a $2 \times 2$ Cauchy submatrix in microseconds, and recovers Alice's exact $1{,}568$~B ML-KEM public key with zero retransmissions.
+
+\emph{2. 100\% Idle-Slot Absorption:} While $\BraidF$ waits for Bob's encapsulated ciphertext, $\BraidS$ immediately absorbs $100\%$ of Alice's outgoing slots on messages $37$ through $100$, pushing HQC-256 smoothly forward with zero wasted header capacity. Meanwhile, Bob encapsulates his $1{,}568$~B ML-KEM ciphertext, stages his next fast root key without committing yet, and streams ciphertext chunks back. Once Alice decapsulates Bob's ciphertext, Alice commits horizontally $(0,0) \to (1,0)$; upon receiving Alice's acknowledgment, Bob commits his staged tuple and both peers stand at $(1,0)$, achieving structured-lattice post-compromise healing in $\approx 103$ messages while HQC-256 continues uninterrupted in the background. Roughly six fast epochs later, HQC-256 completes its first round trip and steps vertically to $(6,1)$, refreshing code-based post-quantum security as well.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=1.35cm and 2.55cm,
+  st/.style={draw=dbSlate, rounded corners=3pt, thick, fill=dbLight, align=center, font=\scriptsize, minimum width=1.95cm, minimum height=0.88cm},
+  stEnd/.style={st, draw=dbTeal, fill=dbTeal!12, thick},
+  farr/.style={-{Stealth[length=2.1mm]}, thick, draw=dbBlue},
+  sarr/.style={-{Stealth[length=2.1mm]}, thick, draw=dbTeal},
+  xarr/.style={-{Stealth[length=1.9mm]}, dashed, thick, draw=dbAmber}
+]
+  \node[st] (s00) {\textbf{$(e_F, e_S)$}\\$CF[e_F, e_S{+}1]$\\$CS[e_S, e_F{+}1]$};
+  \node[st, right=of s00] (s10) {\textbf{$(e_F{+}1, e_S)$}\\Alice commits\\$\BraidF$ first};
+  \node[st, below=of s00] (s01) {\textbf{$(e_F, e_S{+}1)$}\\Bob commits\\$\BraidS$ first};
+  \node[stEnd, below=of s10] (s11) {\textbf{$(e_F{+}1, e_S{+}1)$}\\Bit-identical\\$(CK, HK, HPK)$};
+
+  \draw[farr] (s00) -- node[above, font=\tiny, text=dbBlue] {Fast commit $T_F$} (s10);
+  \draw[sarr] (s00) -- node[left, font=\tiny, align=right, text=dbTeal] {Slow commit\\$T_S$} (s01);
+  \draw[sarr] (s10) -- node[right, font=\tiny, align=left, text=dbTeal] {Slow commit\\$T_S$} (s11);
+  \draw[farr] (s01) -- node[below, font=\tiny, text=dbBlue] {Fast commit $T_F$} (s11);
+
+  \draw[xarr] (s10.south west) to[bend right=14] node[above, sloped, font=\tiny, text=dbAmber!90!black] {cross-derive $(e_F, e_S{+}1)$} (s01.north east);
+\end{tikzpicture}
+\caption{Worked two-dimensional commit diamond. Even when Alice commits $\BraidF$ first while Bob concurrently commits $\BraidS$ first, cross-coordinate pre-derivation archives the opposite corner's receiving chain so in-flight messages decrypt cleanly, and the depth-32 GGM tree KDF guarantees bit-identical directional keys at $(e_F{+}1, e_S{+}1)$.}
+\label{fig:diamond}
+\end{figure}
+
+\emph{3. Concurrent 2D Diamond Convergence:} Figure~\ref{fig:diamond} shows the hardest asynchronous race: Alice finishes $\BraidF$ and moves horizontally to $(e_F{+}1, e_S)$ at the exact moment Bob finishes $\BraidS$ and moves vertically to $(e_F, e_S{+}1)$. Because Alice held a staged slow commit, she executes \emph{cross-coordinate pre-derivation} before discarding her old fast frontier leaf, precomputing and archiving Bob's $(e_F, e_S{+}1)$ receiving chain in her 4-entry prior-chain ring. Bob mirrors this step for $(e_F{+}1, e_S)$. Every in-flight corner message decrypts immediately, and once each peer applies its sibling commit, both converge to bit-identical keys at $(e_F{+}1, e_S{+}1)$.
+
+\subsection{Cipher Suites, Encrypted Outer Framing, and Anti-Flood MAC}
+\textsc{DualBraid} pins an immutable 16-bit cipher suite identifier and header slot budget $B \in \{64, 128, 256\}$~B per session at handshake time: suite \texttt{0x0101} pairs ML-KEM-1024 + X25519 ($\BraidF$) with HQC-256 ($\BraidS$), and suite \texttt{0x0102} pairs ML-KEM-1024 + X25519 with eFrodoKEM-1344 ($\BraidS$). Classic McEliece identifiers (\texttt{0xFF00}--\texttt{0xFFFF}) are unconditionally rejected due to quasipolynomial structural cryptanalysis~\cite{ghoshal2026mceliece,weis2026mceliece,bsi2026mceliece}.
+
+Each wire frame carries four contiguous regions (Figure~\ref{fig:arch}):
+\begin{enumerate}
+  \item \textbf{Outer Prefix ($104$~B, Authenticated Data):} A $12$~B cleartext routing prefix carrying record version (\texttt{0x02}, $1$~B), pinned suite identifier ($2$~B), flags ($1$~B, enforcing mandatory fixed padding), and truncated session identifier hash ($8$~B); followed by $44$~B of \emph{encrypted ratchet metadata} ($\mathrm{epoch\_chain\_id} = e_F + e_S$ [$4$~B], per-chain message counter $\mathrm{msg\_num}$ [$4$~B], preceding chain length [$4$~B], and canonical torsion-free X25519 ephemeral public key [$32$~B]) encrypted via XChaCha20 under a ratcheted directional header-protection key $HPK$ using domain-separated nonce $\mathrm{header\_nonce} \oplus \texttt{0xA5}$; followed by fresh 192-bit OS CSPRNG $\mathrm{header\_nonce}$ ($24$~B) and $\mathrm{payload\_nonce}$ ($24$~B).
+  \item \textbf{Encrypted PQ Header Slot ($B$~B, Authenticated Data):} A $20$~B chunk sub-header (braid identifier, phase, wire epoch, 16-bit chunk index, threshold $k$, 16-bit object length $L \le 65{,}535$, dual-braid ACK watermarks, and resynchronization flags) plus $w = B - 20 \in \{44, 108, 236\}$~B of erasure-coded payload (zero-padded for $\mathsf{ACK\_ONLY}$), encrypted via XChaCha20 under directional header key $HK$ and $\mathrm{header\_nonce}$.
+  \item \textbf{128-Bit Anti-Flood Header MAC ($16$~B, Authenticated Data):} A domain-separated $\SHAKE$ MAC keyed by $HPK$ covering the preceding $104 + B$ bytes. Receivers verify this MAC in constant time across bounded active, retained-prior ($\le 4$), and staged lookahead ($\le 3$) $HPK$ candidates \emph{before} decrypting the $44$~B metadata or executing any chain-ratchet step. Forged frames are rejected in $1$ to $5$ hash evaluations instead of triggering KDF amplification, safely enabling authenticated deep-outage recovery up to $1{,}024$ consecutive dropped messages per chain while capping the FIFO skipped-key cache strictly at $256$ entries.
+  \item \textbf{Ciphertext and 256-Bit CTX Tag ($|M| + 32$~B):} XChaCha20-Poly1305 ciphertext and a 32-byte CMT-4 CTX tag authenticating all $120 + B$ associated-data bytes strictly before plaintext or Layer-2 decryption.
+\end{enumerate}
+
+Total per-frame wire overhead equals $B + 152$~B ($216$, $280$, or $408$~B). Table~\ref{tab:params} lists chunk thresholds and persistent session RAM ceilings (including both braids, the 256-entry skipped-key cache, 4 retained prior chains, and up to 4 depth-32 tree frontiers).
+
+\begin{table}[t]
+\centering
+\caption{Suite Parameters, Chunk Thresholds, and Persistent Session RAM Ceilings}
+\label{tab:params}
+\scriptsize
+\setlength{\tabcolsep}{2.1pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Suite ($\BraidS$)} & \textbf{$B$} & \textbf{$w$} & \textbf{$k_F$} & \textbf{$k_{\mathrm{pk},S}$} & \textbf{$k_{\mathrm{ct},S}$} & \textbf{$\GF{2^{16}}$} & \textbf{Cap (KiB)} \\
+\midrule
+\texttt{0x0101} (HQC) & 64 & 44 & 36 & 165 & 328 & Req. ($k{>}255$) & 85.71 \\
+\texttt{0x0101} (HQC) & 128 & 108 & 15 & 68 & 134 & Opt. & 84.18 \\
+\texttt{0x0101} (HQC) & 256 & 236 & 7 & 31 & 62 & Opt. & 83.93 \\
+\midrule
+\texttt{0x0102} (eFrodo) & 64 & 44 & 36 & 490 & 492 & Req. ($k{>}255$) & 108.13 \\
+\texttt{0x0102} (eFrodo) & 128 & 108 & 15 & 200 & 201 & Req. ($\rho{>}1.28$) & 105.88 \\
+\texttt{0x0102} (eFrodo) & 256 & 236 & 7 & 92 & 92 & Opt. & 105.03 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Table-Free $O(s^2)$ $\GF{2^{16}}$ Cauchy Erasure Coding}
+To eliminate $\GF{2^8}$ field exhaustion and cache-timing lookup tables simultaneously, \textsc{DualBraid} operates over $\GF{2^{16}} = \GF{2}[x] / (x^{16} + x^{12} + x^3 + x + 1)$ (primitive polynomial \texttt{0x1100B}). Because $w \in \{44, 108, 236\}$ is even, each chunk packs $w/2$ big-endian 16-bit field elements. An object of $L$ bytes splits into $k = \lceil L / w \rceil$ zero-padded systematic chunks ($0 \le j < k$). Each parity chunk $j = k + r$ ($0 \le r < 2^{16} - 1 - k$) is a linear combination of the $k$ systematic chunks using the Cauchy matrix
+\begin{equation}
+  C_{r, c} = \bigl((k + r) \oplus c\bigr)^{-1} \in \GF{2^{16}}, \qquad 0 \le c < k,
+  \label{eq:cauchy}
+\end{equation}
+where $\oplus$ denotes bitwise XOR (addition in characteristic~2). Scalar multiplication executes 16 constant-time shift-and-XOR iterations shielded by compiler optimization barriers; multiplicative inversion computes $a^{2^{16}-2}$ via a fixed 15-squaring, 14-multiplication Fermat addition chain mapping $0 \mapsto 0$ with zero branches and zero lookup tables.
+
+Upon receiving $k$ distinct chunks consisting of $k - s$ systematic indices $S \subseteq \{0, \dots, k{-}1\}$ and $s$ parity indices $R$, decoding avoids dense $O(k^3)$ matrix inversion entirely. First, for each received parity chunk $r_i \in R$, subtracting the known systematic contributions $\bigoplus_{c \in S} C_{r_i, c} \cdot \mathbf{d}_c$ yields an $s \times s$ Cauchy linear system $M \mathbf{d}_{\bar{S}} = \mathbf{b}$ over the $s$ missing indices $\bar{S} = \{0, \dots, k{-}1\} \setminus S$, with $M_{i,j} = (x_i \oplus y_j)^{-1}$ for $x_i = k + r_i$ and $y_j = c_j \in \bar{S}$. Using Schechter's closed-form Cauchy inverse~\cite{schechter1959cauchy}, we compute two $s$-element weight vectors in $O(s^2)$ field operations:
+\begin{equation}
+  A_i = \frac{\prod_{m=1}^{s}(x_i \oplus y_m)}{\prod_{m \ne i}(x_i \oplus x_m)}, \qquad
+  B_j = \frac{\prod_{m=1}^{s}(y_j \oplus x_m)}{\prod_{m \ne j}(y_j \oplus y_m)},
+  \label{eq:schechter}
+\end{equation}
+yielding every entry of $M^{-1}$ on the fly as $(M^{-1})_{j,i} = A_i B_j (x_i \oplus y_j)^{-1}$ without ever allocating a $k \times k$ or $s \times s$ inverse matrix. Total erasure-decoding complexity drops from $O(k^3)$ time and $\Theta(k^2)$ heap to $O(s^2 + s \cdot k \cdot w)$ time and strictly $O(s \cdot w)$ transient heap.
+
+\subsection{Integer Multiplexing Scheduler and $+2$ Resynchronization}
+Each braid executes an independent alternating-generator state machine cycling through four phases: $\mathsf{SEND\_PK}$ (Generator transmits public key), $\mathsf{RECV\_PK}$ (Responder buffers public key and encapsulates ciphertext), $\mathsf{SEND\_CT}$ (Responder transmits ciphertext while staging its next epoch commit), and $\mathsf{RECV\_CT}$ (Generator buffers ciphertext, decapsulates, and commits). An endpoint acts as Generator on braid $b$ iff its role bit equals $\mathrm{wire\_epoch}_b \bmod 2$.
+
+Each sending braid emits an initial proactive burst of $\lceil 1.20 k \rceil = \lfloor (6k + 4) / 5 \rfloor$ chunks and pauses awaiting acknowledgment so the sibling braid absorbs $100\%$ of idle slots. If no peer acknowledgment arrives after two peer messages, the waiting braid wakes reactively in batches of $\max(1, \lceil 0.25 k \rceil)$ parity chunks. Under simultaneous contention, Algorithm~\ref{alg:sched} schedules slots using purely integer arithmetic: healthy braids split slots $50/50$, while any braid exceeding $3k$ transmitted chunks without acknowledgment drops to $1/8$ probe duty so the healthy sibling captures $7/8$ of contention slots.
+
+\begin{algorithm}[t]
+\caption{Integer Fair-Contention and Stall-Isolation Scheduler}
+\label{alg:sched}
+\scriptsize
+\raggedright
+\begin{algorithmic}[1]
+\Require Readiness flags $(r_F, r_S) \in \{0,1\}^2$, stall flags $(s_F, s_S) \in \{0,1\}^2$, contention tick $t \in \mathbb{Z}_{2^{64}}$
+\Ensure Selected slot $b^* \in \{\BraidF, \BraidS, \mathsf{ACK\_ONLY}\}$ and updated tick $t$
+\If{$r_F = 0 \land r_S = 0$}
+  \State \Return $\mathsf{ACK\_ONLY}$
+\EndIf
+\If{$r_F = 1 \land r_S = 0$}
+  \State \Return $\BraidF$ \Comment{100\% idle-slot absorption}
+\EndIf
+\If{$r_F = 0 \land r_S = 1$}
+  \State \Return $\BraidS$ \Comment{100\% idle-slot absorption}
+\EndIf
+\State $\tau \leftarrow t$;\quad $t \leftarrow (t + 1) \bmod 2^{64}$ \Comment{Post-increment parity tick}
+\If{$s_F = 1 \land s_S = 0$}
+  \State \Return $(\tau \bmod 8 = 0)\ ?\ \BraidF : \BraidS$ \Comment{$1/8$ probe backoff}
+\EndIf
+\If{$s_S = 1 \land s_F = 0$}
+  \State \Return $(\tau \bmod 8 = 0)\ ?\ \BraidS : \BraidF$
+\EndIf
+\State \Return $(\tau \bmod 2 = 0)\ ?\ \BraidF : \BraidS$ \Comment{Fair 50/50 alternation}
+\end{algorithmic}
+\end{algorithm}
+
+If a Generator transmits $4k_{\mathrm{pk}}$ chunks in $\mathsf{SEND\_PK}$ without receiving public-key acknowledgment (or observes $4k_{\mathrm{ct}}$ peer messages in $\mathsf{RECV\_CT}$ without completing decapsulation), it triggers \emph{Generator-owned $+2$ parity-preserving resynchronization}: it flushes solely its own uncommitted buffers, increments $\mathrm{wire\_epoch}_b \leftarrow \mathrm{wire\_epoch}_b + 2$ (preserving role parity without touching committed epoch $e_b$), generates fresh ephemeral keys, and sets the resynchronization flag on outbound public-key chunks. Responders accept valid parity-preserving jumps up to $+16$ wire epochs and treat duplicate resynchronization frames idempotently, while Generators reject peer resynchronization requests to prevent oscillation.
+
+\subsection{Depth-32 Forward-Secure GGM Tree Combiner and CTX AEAD}
+Each braid maintains an independent 32-byte root key ($RK_F[e_F]$, $RK_S[e_S]$) and a \emph{depth-32 forward-secure GGM binary tree frontier} ($F_F$ for epoch $e_F$, $F_S$ for epoch $e_S$) replacing linear hash chains. From any fresh 32-byte braid combiner root $C_{\mathrm{root}}$ produced when braid $b$ reaches epoch $e_b$, the binary tree expands left and right children across $D = 32$ levels using distinct domain-separated $\SHAKE$ labels (\texttt{Tree-L}, \texttt{Tree-R}) bound to $(\mathrm{ver}, \mathrm{suite\_id}, \mathrm{sid}, b, e_b, \mathrm{height}, \mathrm{node\_idx})$.
+
+Positioned at sibling index $j \in [0, 2^{32}-1]$, a frontier stack stores strictly the current leaf $(0, j, k_j)$ plus at most $32$ untouched right-sibling subtree roots covering $(j, 2^{32}-1]$ ($\le 33$ nodes $= 1{,}320$~B maximum). Every past leaf $< j$ and every left ancestor is zeroized immediately upon consumption, enforcing strict forward secrecy. Fast-forwarding a freshly generated root straight to any sibling index $j$ (even $j = 10^9$) executes at most $32$ bit-directed tree descents ($O(\log j) \le 32$ hash calls), while advancing sequentially from $j \to j + 1$ pops and zeroizes leaf $j$, pops the next right-sibling root, and descends its left spine in amortized $O(1)$ ($\approx 2$ hashes).
+
+Algorithm~\ref{alg:kdf} details a $\BraidF$ commit $e_F \to e_F + 1$ (the $\BraidS$ commit is symmetric). Every $\SHAKE$ call binds one of 16 unique ASCII domain labels with canonical big-endian 32-bit length-prefixed encoding $\mathrm{LP}(\cdot)$, deriving six directional keys $(CK_{i2r}, CK_{r2i}, HK_{i2r}, HK_{r2i}, HPK_{i2r}, HPK_{r2i})$. Every message consumes its single-use affine message key by move, encrypts the $44$~B outer metadata under $HPK$, encrypts the $B$-byte PQ slot under $HK$, appends the 128-bit anti-flood MAC, and seals the payload under 256-bit CMT-4 CTX AEAD (explicitly rejecting $|AD| > 2^{32}-1$ so length-prefixed framing is unconditionally injective).
+
+\begin{algorithm}[t]
+\caption{Depth-32 Tree Braid-F Commit, Cross-Derivation, and Authenticated Sealing}
+\label{alg:kdf}
+\scriptsize
+\raggedright
+\begin{algorithmic}[1]
+\Require Confirmed state $(e_F, e_S, RK_F, F_F, RK_S, F_S)$ with $F_F$ at leaf $e_S{+}1$ and $F_S$ at leaf $e_F{+}1$; fast secrets $(ss_{\mathrm{mlk}}, ss_{\mathrm{dh}})$; transcript hash $tx_F$; optional staged $\mathrm{pc}_S$ (carrying frontier $F_S^{\mathrm{st}}$ at leaf $e_F$)
+\Ensure Updated state at $(e_F{+}1, e_S)$ with fresh $(CK, HK, HPK)$ in both directions
+\State Archive active receiving chain $(e_F, e_S)$ (with $HK_r, HPK_r$) into bounded prior-chain ring ($\le 4$ entries)
+\If{$\mathrm{pc}_S$ is staged} \Comment{Cross-coordinate pre-derivation}
+  \State $m_F^{\times} \leftarrow \mathrm{CF\text{-}Use}(e_F, e_S{+}1, F_F.\mathrm{leaf}())$;\; $m_S^{\times} \leftarrow \mathrm{CS\text{-}Use}(e_S{+}1, e_F, F_S^{\mathrm{st}}.\mathrm{leaf}())$
+  \State Archive derived $(e_F, e_S{+}1)$ receiving chain into prior-chain ring
+  \State $F_S^{\mathrm{st}}.\mathrm{advance}()$ \Comment{Advances $F_S^{\mathrm{st}}$ to leaf $e_F{+}1$, zeroizing leaf $e_F$}
+\EndIf
+\State $(RK_F', CF_{\mathrm{root}}) \leftarrow \SHAKE(\text{``RK-F''} \Vert \mathrm{LP}(\mathrm{ctx}, e_F{+}1, RK_F, ss_{\mathrm{mlk}}, ss_{\mathrm{dh}}, tx_F))$
+\State $F_F' \leftarrow \mathrm{FrontierInit}(CF_{\mathrm{root}}, e_S)$ \Comment{$\le 32$ levels; $O(1)$ depth}
+\State $MF \leftarrow \mathrm{CF\text{-}Use}(e_F{+}1, e_S, F_F'.\mathrm{leaf}())$;\; $F_F'.\mathrm{advance}()$
+\State $MS \leftarrow \mathrm{CS\text{-}Use}(e_S, e_F{+}1, F_S.\mathrm{leaf}())$;\; $F_S.\mathrm{advance}()$
+\State $(CK_{i2r}, CK_{r2i}, HK_{i2r}, HK_{r2i}, HPK_{i2r}, HPK_{r2i}) \leftarrow \mathrm{Combine}(e_F{+}1, e_S, MF, MS)$
+\State Zeroize $RK_F, F_F, CF_{\mathrm{root}}, MF, MS$;\; set $e_F \leftarrow e_F + 1$, $F_F \leftarrow F_F'$
+\Statex \textbf{Per-Message Encrypted Framing and 256-Bit CMT-4 CTX Sealing:}
+\State $(CK_{n+1}, MK_n) \leftarrow \mathrm{KDF\text{-}CK}(e_F, e_S, \mathrm{dir}, n, CK_n)$;\; zeroize $CK_n$
+\State Encrypt $44$~B outer metadata under $HPK$ and $B$-B PQ slot under $HK$
+\State $mac_{\mathrm{hdr}} \leftarrow \mathrm{HdrMAC}_{128}(HPK, \text{prefix}_{104} \Vert \text{slot}_B)$;\; $AD \leftarrow \text{prefix}_{104} \Vert \text{slot}_B \Vert mac_{\mathrm{hdr}}$
+\State $(ct, tag_{\mathrm{poly}}) \leftarrow \mathrm{XChaCha20\text{-}Poly1305.Enc}(MK_n, N, AD, M)$
+\State $tag_{\mathrm{ctx}} \leftarrow \SHAKE(\text{``CTX''} \Vert \mathrm{LP}(\mathrm{ver}, \mathrm{suite\_id}, \mathrm{sid}, MK_n, N, AD, tag_{\mathrm{poly}}))$
+\State Zeroize $MK_n$;\; emit $(AD, ct, tag_{\mathrm{ctx}})$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Formal Analysis and Mechanized Verification}
+\label{sec:theory}
+
+\begin{theorem}[$\GF{2^8}$ MDS Impossibility and $\GF{2^{16}}$ Cauchy Sufficiency]
+\label{thm:gf16}
+Let $w = B - 20$ be the even chunk payload size and $k = \lceil L / w \rceil$ for an object of $1 \le L \le 65{,}535$~B.
+\begin{enumerate}
+  \item \textbf{Unconditional Linear MDS Impossibility at $B = 64$~B:} Any systematic linear $[n, k]$ MDS code over $\mathbb{F}_q$ supporting at least two parity chunks ($2 \le k \le n - 2$, distance $d = n - k + 1 \ge 3$) satisfies $k \le q - 1$. Over $\GF{2^8}$ ($q = 256$), no linear MDS code with $n \ge k + 2$ can encode HQC-256 ($k = 328$) or eFrodoKEM-1344 ($k = 492$) at $B = 64$~B ($w = 44$~B).
+  \item \textbf{GRS/Cauchy Impossibility at $B = 128$~B:} Any Reed-Solomon, GRS, or Cauchy code over $\GF{2^8}$ satisfies $n \le q + 1 = 257$, prohibiting eFrodoKEM-1344 ($k = 201$) whenever parity expansion exceeds $\rho = n/k > 257/201 \approx 1.279$.
+  \item \textbf{Sufficiency over $\GF{2^{16}}$:} The systematic Cauchy generator $G = [I_k \mid C^\top]^\top \in \GF{2^{16}}^{n \times k}$ from Eq.~\eqref{eq:cauchy} is MDS for every $1 \le k \le n \le 2^{16} - 1$, allowing exact reconstruction from any $k$ distinct chunks via Schechter's closed-form inverse (Eq.~\eqref{eq:schechter}).
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For (1), let $\mathcal{C}$ be any linear $[n, k, n - k + 1]_q$ MDS code with $k \ge 2$ and $n - k \ge 2$. Shortening its dual $\mathcal{C}^\perp$ (a $[n, n - k, k + 1]_q$ MDS code) on $(n - k) - 2 \ge 0$ coordinates yields a $[k + 2, 2, k + 1]_q$ MDS code whose $2 \times (k + 2)$ generator columns are pairwise linearly independent, defining $k + 2$ distinct points on the projective line $\mathrm{PG}(1, q)$ of size $q + 1$; thus $k \le q - 1$. Part (2) follows directly from the $q + 1$ evaluation-point bound of GRS codes. For (3), any $k$-row selection with $k - s$ systematic rows $S$ and $s$ parity rows $R$ permutes into a block-triangular matrix whose lower-right $s \times s$ block is the Cauchy matrix $M_{i,j} = (x_i \oplus y_j)^{-1}$ ($x_i = k + r_i \ge k > y_j \in \bar{S}$). Because all $x_i, y_j$ are pairwise distinct in $\GF{2^{16}}$, $\det(M) = \frac{\prod_{i<i'}(x_{i'} \oplus x_i)\prod_{j<j'}(y_j \oplus y_{j'})}{\prod_{i,j}(x_i \oplus y_j)} \ne 0$, and Schechter's formula~\cite{schechter1959cauchy} yields $M^{-1}$ exactly.
+\end{proof}
+
+\begin{theorem}[Bounded Persistent Memory and $O(s \cdot w)$ Transient Decode Scratchpad]
+\label{thm:ram}
+For any session of arbitrary length $N \in \mathbb{N}$ under any finite stream of hostile frames:
+\begin{enumerate}
+  \item \textbf{Persistent Session State:} Total persistent state across both braids ($\le 2$ active receive slots per braid), the FIFO skipped-key cache ($M_{\mathrm{skip}} = 256$ entries of $120$~B), retained prior receiving chains ($R_{\mathrm{prior}} = 4$ entries of $112$~B), and up to four depth-32 tree frontiers ($\le 33$ nodes of $40$~B each) satisfies
+  \begin{align}
+    \mathrm{RAM}_{\mathrm{pers}} \le\;& \sum_{b \in \{F, S\}} \bigl(192 + L_b + 2 k_b (w + 4)\bigr) \nonumber \\
+    &+ 120 M_{\mathrm{skip}} + 112 R_{\mathrm{prior}} + 5{,}280,
+    \label{eq:ramcap}
+  \end{align}
+  yielding strictly $O(L_F + L_S + M_{\mathrm{skip}})$ persistent memory independent of $N$ ($84.18$~KiB for HQC-256 and $105.88$~KiB for eFrodoKEM-1344 at $B = 128$~B). The responder-global ephemeral handshake replay cache is separately bounded to $4{,}096$ entries ($\approx 393$~KiB across all sessions).
+  \item \textbf{Transient Erasure-Decode Scratchpad:} On any epoch losing $s \ge 1$ systematic chunks, Schechter Cauchy inversion (Eq.~\eqref{eq:schechter}) allocates strictly $O(s \cdot w + k)$ transient bytes ($2s$ field scalars for $A, B$, $s \cdot w$ residual bytes, plus the $L_b$-byte output buffer), eliminating $\Theta(k^2)$ dense matrix allocations and remaining strictly below $0.57\times$ of $\mathrm{RAM}_{\mathrm{pers}}$ across every suite and budget ($B \in \{64, 128, 256\}$~B, up to $30\%$ erasures).
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Unauthenticated frames fail the 128-bit outer-header MAC prior to metadata decryption or state mutation, allocating zero persistent memory. Authenticated Layer-2 ingestion enforces epoch-window cardinality ($\le 2$ slots), per-chunk deduplication ($\le k_b$), and pre-insertion ceiling verification, while both skipped keys and prior chains enforce strict FIFO eviction. During $1{,}024$-message deep-outage catch-up, the chain-search buffer retains solely the newest $256$ skipped keys in a bounded ring, zeroizing older keys immediately. For (2), computing $A, B \in \GF{2^{16}}^s$ uses $4s$~B, accumulating $s$ parity residuals uses $s \cdot w$~B, and streaming each missing row $\mathbf{d}_{y_j} = B_j \bigoplus_{i=1}^s A_i (x_i \oplus y_j)^{-1} \mathbf{b}_i$ directly into the $L_b$-byte output vector requires zero $k \times k$ or $s \times s$ matrices.
+\end{proof}
+
+\begin{theorem}[Exact 2D Commutativity and $O(\log e)$ Depth-32 Tree Fast-Forward]
+\label{thm:commute}
+Let $\sigma = (e_F, e_S, RK_F[e_F], F_F, RK_S[e_S], F_S)$ denote a valid confirmed key-schedule state at coordinate $(e_F, e_S)$ with $e_F + 2 < 2^{32}$ and $e_S + 2 < 2^{32}$, where $F_F = \mathrm{FrontierInit}(CF_{\mathrm{root}}[e_F], e_S + 1)$ and $F_S = \mathrm{FrontierInit}(CS_{\mathrm{root}}[e_S], e_F + 1)$. Then:
+\begin{enumerate}
+  \item Every root fast-forward $\mathrm{FrontierInit}(r, j)$ executes at most $32$ hash levels ($O(\log j) \le 32$), retains $\le 33$ frontier nodes covering strictly leaves $\ge j$, and yields bit-identical stack and leaf state to $j$ sequential $\mathrm{advance}()$ calls from index $0$.
+  \item For any valid fast transition $T_F$ ($e_F \to e_F + 1$) and slow transition $T_S$ ($e_S \to e_S + 1$),
+  \begin{equation}
+    (T_S \circ T_F)(\sigma) = (T_F \circ T_S)(\sigma)
+  \end{equation}
+  bit-for-bit across all six derived directional keys $(CK, HK, HPK)$ at $(e_F{+}1, e_S{+}1)$ and post-commit tree frontiers.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+By structural induction on tree depth $d$ and leaf index $j$: advancing a frontier at $j < 2^d - 1$ descends either strictly within a right subtree, strictly within a left subtree preserving the suffix stack, or across the midpoint boundary $2^{d-1}-1 \to 2^{d-1}$ where the left subtree's singleton leaf pops and expands the leftmost path of the right sibling, matching $\mathrm{FrontierInit}(r, j+1)$ structurally. Substituting this identity into both paths $T_S \circ T_F$ and $T_F \circ T_S$ yields identical leaves $(CF[e_F{+}1, e_S{+}1], CS[e_S{+}1, e_F{+}1])$ and identical post-commit frontiers at $(e_F{+}1, e_S{+}2)$ and $(e_S{+}1, e_F{+}2)$.
+\end{proof}
+
+\begin{theorem}[Scheduler Liveness, Poison Isolation, and Stochastic Termination]
+\label{thm:liveness}
+Under Algorithm~\ref{alg:sched} with independent per-frame erasure probability $p \in [0, 1)$:
+\begin{enumerate}
+  \item \textbf{Work Conservation:} Whenever either braid needs a slot, Algorithm~\ref{alg:sched} emits a PQ chunk on $100\%$ of frames.
+  \item \textbf{Asymmetric Turn Bound:} Under an $R{:}1$ send ratio with continuous $50/50$ contention, the low-volume peer requires at least $2 k_{\mathrm{ct}, S} - 1$ replies to transfer $k_{\mathrm{ct}, S}$ slow ciphertext chunks.
+  \item \textbf{Poison Isolation:} Against a permanently stalled Responder in $\mathsf{SEND\_CT}$, the healthy sibling receives $\frac{7}{8} = 87.5\%$ of contention slots. Against a permanently poisoned Generator cycling $4k_F$-chunk $\mathsf{SEND\_PK}$ resynchronizations ($3k_F$ unstalled $50/50$ chunks plus $k_F$ stalled $1/8$ chunks), the healthy sibling receives exact amortized share $\frac{3k_F + 7k_F}{6k_F + 8k_F} = \frac{5}{7} \approx 71.43\%$ (a $1.429\times$ speedup over static $50/50$).
+  \item \textbf{Chernoff Completion Tail:} For guaranteed slot share $\alpha \in \{1/2, 5/7, 7/8, 1\}$ during continuous emission (below the $4k$ resync threshold), the outgoing frame count $M_b$ to deliver $k$ distinct chunks satisfies $\mathbb{E}[M_b] \le \frac{k}{\alpha(1 - p)} + \frac{1 - \alpha}{\alpha}$, and for any $\varepsilon > 0$ and $m = \bigl\lceil \frac{1}{\alpha}\lceil (1 + \varepsilon)\frac{k}{1 - p}\rceil \bigr\rceil$,
+  \begin{equation}
+    \Pr[M_b > m] \le \exp\!\left(-\frac{\varepsilon^2}{2(1 + \varepsilon)} k\right).
+    \label{eq:chernoff}
+  \end{equation}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Parts~(1)--(3) follow directly by case analysis over $(r_F, r_S, s_F, s_S)$ and modular arithmetic over $\tau \bmod 8$. For (4), $m' = \lfloor \alpha m \rfloor \ge \lceil (1+\varepsilon)k/(1-p)\rceil$ slots yield expected deliveries $\mu = m'(1-p) \ge (1+\varepsilon)k$. Because every distinct Cauchy chunk index is linearly independent (Theorem~\ref{thm:gf16}), reconstruction fails iff $X \sim \mathrm{Binomial}(m', 1-p)$ satisfies $X < k \le (1-\delta)\mu$ with $\delta = \varepsilon / (1 + \varepsilon)$; the multiplicative lower-tail Chernoff bound yields Eq.~\eqref{eq:chernoff}.
+\end{proof}
+
+\begin{theorem}[Multi-Regime Hybrid PCS, Forward Secrecy, Header Privacy, and CMT-4 Security]
+\label{thm:security}
+Consider an adaptive messaging game exposing $\mathsf{Send}$, $\mathsf{Recv}$, $\mathsf{Expose}(e_F^*, e_S^*)$, and $\mathsf{Challenge}(e_F, e_S, n, M_0, M_1)$ to an adversary $\mathcal{A}$ making at most $q_H$ random-oracle $\SHAKE$ queries and $q_M$ message queries across at most $E_F$ fast and $E_S$ slow epochs. Let $\delta_F = 2^{-174.96}$ (ML-KEM-1024~\cite{stehle2026mlkemdfr}) and $\delta_S \in \{2^{-256}\text{ (HQC-256~\cite{annechini2026hqcdfr})},\; 2^{-252.5}\text{ (eFrodoKEM-1344~\cite{glabush2025efrodo})}\}$.
+\begin{enumerate}
+  \item \textbf{Multi-Regime Hybrid PCS:} Following $\mathsf{Expose}(e_F^*, e_S^*)$ and authentic delivery of uncorrupted healing epoch(s), $\mathcal{A}$'s distinguishing advantage at fresh $(e_F, e_S)$ satisfies
+  \begin{align}
+    \Adv^{\mathrm{PCS}}_{\mathrm{DB}}(\mathcal{A}) \le\;& \Gamma(e_F, e_S) + \Adv^{\mathrm{CCA}}_{\mathrm{AEAD}}(\mathcal{B}_4) \nonumber \\
+    &+ \varepsilon_{\mathrm{RO}} + \frac{q_M^2}{2^{193}} + \Delta_{\mathrm{DFR}},
+    \label{eq:pcs}
+  \end{align}
+  where $\Delta_{\mathrm{DFR}} = E_F \delta_F + E_S \delta_S$, $\varepsilon_{\mathrm{RO}} = \frac{q_H}{2^{256}} + \frac{q_H^2}{2^{256}}$ in the ROM ($O(q_H/2^{128}) + O(q_H^3/2^{256})$ in the QROM), and $\Gamma(e_F, e_S)$ equals:
+  \begin{itemize}
+    \item $E_F \cdot \min\bigl(\Adv^{\mathrm{CCA}}_{\mathrm{MLK}},\, \Adv^{\mathrm{GapDH}}_{\mathrm{X25519}}\bigr)$ if only $\BraidF$ healed;
+    \item $E_S \cdot \Adv^{\mathrm{CCA}}_{\mathrm{KEM}_S}$ if only $\BraidS$ healed;
+    \item once both braids healed: $\min\bigl(E_F \Adv^{\mathrm{CCA}}_{\mathrm{MLK}},$ $E_F \Adv^{\mathrm{GapDH}}_{\mathrm{X25519}},$ $E_S \Adv^{\mathrm{CCA}}_{\mathrm{KEM}_S}\bigr)$.
+  \end{itemize}
+  \item \textbf{Forward Secrecy and Header Unforgeability:} Exposing live state after message $n > n'$ leaks at most $q_H / 2^{256}$ advantage (ROM) about zeroized message keys $MK_{n'}$ or discarded GGM tree leaves $< j$. Forging a valid 128-bit outer-header MAC without $HPK$ succeeds with probability at most $q_M / 2^{128}$ plus $\varepsilon_{\mathrm{RO}}$.
+  \item \textbf{Unconditional CMT-4 Context Commitment:} Because the AEAD API enforces $|AD| \le 2^{32}-1$, length-prefixed encoding $\mathrm{LP}(\cdot)$ is unconditionally injective, so any CMT-4 multi-context opening yields an explicit $\SHAKE$ collision ($\le q_H^2 / 2^{256}$ classically, $O(q_H^3 / 2^{256})$ in the QROM).
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+We transition through games $\mathbf{G}_0 \to \mathbf{G}_5$. $\mathbf{G}_1$ aborts on honest KEM decryption failure ($\Delta_{\mathrm{DFR}}$), 192-bit nonce collision ($q_M^2 / 2^{193}$), or $\mathcal{H}$ collision. $\mathbf{G}_2$ embeds the surviving IND-CCA KEM or GapDH challenge into the guessed healing epoch ($E_b$ loss), replacing the shared secret with uniform $U \in \{0,1\}^{256}$; because fast root updates hash both $ss_{\mathrm{mlk}}$ and $ss_{\mathrm{dh}}$, $\BraidF$ survives if \emph{either} holds ($\min$ bound). $\mathbf{G}_3$ replaces $(RK_b', C_{\mathrm{root}})$ with uniform random up to $q_H / 2^{256}$ (or $O(q_H/2^{128})$ QROM O2H). $\mathbf{G}_4$ propagates pseudorandomness through the domain-separated GGM tree and $\mathrm{Combine}$ into $(CK, HK, HPK)$ even if the broken sibling's subkey is adversarial. $\mathbf{G}_5$ reduces payload, outer-metadata, and PQ-slot indistinguishability directly to XChaCha20-Poly1305 IND-CCA and XChaCha20 PRF security. Forward secrecy follows from immediate zeroization of $CK_n, MK_n$ and all left GGM ancestors, while unconditional $|AD| \le 2^{32}-1$ enforcement makes CMT-4 reduction to $\SHAKE$ collision resistance exact.
+\end{proof}
+
+\subsection{Mechanized Formal Verification}
+To verify our algebraic invariants and symbolic key-schedule boundaries mechanically, we provide two standalone formalization artifacts alongside the paper:
+
+\emph{Constructive Lean~4 Verification:} A self-contained Lean~4 proof module (\texttt{v4.28.0}, zero external libraries, zero \texttt{sorry}, zero classical-choice axioms) machine-checks 11 core invariants from Theorems~\ref{thm:ram}--\ref{thm:liveness}: depth-$D$ GGM tree fast-forward equivalence, bounded frontier length ($\le D + 1$), strict leaf-range forward secrecy ($\ge j$), exact 2D commit commutativity, scheduler work conservation and exact $7/8$ and $5/7$ poison-isolation ratios, and arbitrary-length FIFO memory bounds matching Eq.~\eqref{eq:ramcap}.
+
+\emph{Modular ProVerif~2.05 Symbolic Verification:} Across 15 Dolev-Yao ProVerif~2.05 models (7 hardened core handshake and key-schedule micro-models plus 8 intentionally weakened negative controls totaling 80 queries), ProVerif terminates with 42 verified \texttt{RESULT true} properties, 38 verified \texttt{RESULT false} attack traces on weakened controls, and zero unproved queries. These models abstract away erasure coding, scheduling, resynchronization, and outer-header encryption without mechanized Rust refinement, yet still exposed two genuine defects in an early draft prior to coding: an \emph{unauthenticated initiator reflection} when omitting $\mathrm{DH}_3 = \mathrm{DH}(IK_I, SPK_R)$, and an \emph{intra-epoch forward-secrecy leak} from reusing static combiner keys across slow commits.
+
+\section{Constant-Time Pure-Rust Core and WebAssembly Portability}
+\label{sec:impl}
+
+\subsection{Zero-Unsafe Architecture and Compile-Time Typestates}
+Our pure-Rust core compiles with zero \texttt{unsafe} blocks, zero compiler warnings, zero floating-point cipher operations, and zero C compiler dependencies across both \texttt{x86\_64} and \texttt{wasm32-unknown-unknown}. For ML-KEM-1024, we wrap the formally verified \texttt{libcrux} ML-KEM-1024 implementation inside a volatile zeroize-on-drop envelope enforcing seed-only key generation and full-transcript binding. For HQC-256 and eFrodoKEM-1344, we authored dedicated constant-time implementations cross-verified byte-for-byte against independent NIST/ISO reference implementations strictly in development tests.
+
+Rust typestates enforce three structural invariants at compile time: (1)~\emph{single-use affine message keys} consumed by move during AEAD sealing and opening to prevent nonce reuse; (2)~\emph{confirmed-session typestate} restricting messaging and RFC~9106 Argon2id~\cite{rfc9106} encrypted snapshot export strictly to authenticated sessions; and (3)~\emph{non-optional chain keys and seed-only private secrets} drawn solely from OS CSPRNG entropy.
+
+\subsection{Dual-Profile LLVM IR and \texttt{x86\_64} Assembly Verification}
+Following Dong and Guo's finding that optimizing compilers convert branch-free HQC Reed-Muller selection code into secret-dependent conditional jumps~\cite{dong2026hqc}, we audit emitted LLVM IR and Intel \texttt{x86\_64} assembly under \texttt{rustc 1.99.0} (LLVM~23.1.1) across baseline \texttt{x86\_64} and AVX2 \texttt{x86\_64} targets. To eliminate variable-iteration secret timing during HQC-256 decryption, our secret-vector rejection sampler executes a fixed $2w = 262$ masked draws with zero secret control flow (failure probability $< 2^{-871}$).
+
+Table~\ref{tab:ct} summarizes all 17 hardened constant-time production kernels alongside 6 live negative controls. Unshielded Reed-Muller peak search emits $18$ IR \texttt{select} instructions that lower into $17$ secret \texttt{jcc} plus $16$ \texttt{cmov} (baseline) and $56$ secret \texttt{jcc} (AVX2). Shielding bitwise masks with compiler optimization barriers eliminates every secret branch, conditional move, hardware division, secret-indexed lookup, and float across all 17 kernels while all 6 live negative controls trigger deterministically. Exhaustive per-byte FO ciphertext mutation tests verify $37{,}621$ single-byte mutations ($1{,}568$ ML-KEM-1024, $14{,}421$ HQC-256, and $21{,}632$ eFrodoKEM-1344) with $100\%$ implicit rejection.
+
+\begin{table}[t]
+\centering
+\caption{Dual-Profile LLVM IR and \texttt{x86\_64} Assembly Audit (17 Hardened Kernels + 6 Live Negative Controls)}
+\label{tab:ct}
+\scriptsize
+\setlength{\tabcolsep}{1.9pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Kernel Family} & \textbf{Kernels} & \textbf{IR Sec.} & \textbf{ASM Sec.\ \texttt{jcc}} & \textbf{Result} \\
+ &  & \textbf{\texttt{br}/\texttt{sel}} & \textbf{Base / AVX2} & \\
+\midrule
+$\GF{2^{16}}$, CT Eq \& X25519 Canon. & 4 & 0 / 0 & 0 / 0 & PASS \\
+HQC-256 (RM/RS, Samplers, Mul, FO) & 11 & 0 / 0 & 0 / 0 & PASS \\
+eFrodoKEM-1344 (CDT Sample, Decode) & 2 & 0 / 0 & 0 / 0 & PASS \\
+\midrule
+Naive Unshielded RM (Live Control) & 1 & 0 / 18 & 17$^\dagger$ / 56 & Caught \\
+5 Other Controls (Div/LUT/Vec) & 5 & Flagged & Flagged & Caught \\
+\bottomrule
+\multicolumn{5}{@{}p{0.96\columnwidth}@{}}{\scriptsize $^\dagger$Baseline also emits 16 \texttt{cmov}. Whole-crate float scan reports 0 IR, 0 ASM, and 0 source float tokens across both target profiles.}
+\end{tabular}
+\end{table}
+
+\emph{Calibrated User-Space Timing Check:} On our multitasking Windows host, L1d-interleaved Welch $t$-tests ($15{,}000$ samples/class) confirm that tiny-buffer $\GF{2^{16}}$ inversion passes every crop percentile ($\max |t| = 1.83$, null rand-vs-rand control $1.53$; identical $735.9$~ns medians). On larger $4\text{--}12.5$~KiB buffers, even an identical-distribution null control on FO selection hits $\max |t| = 4.20$ due to OS scheduler jitter and $100$~ns timer granularity. This control explains why deterministic LLVM IR and assembly inspection serves as our primary software assurance method while isolated bare-metal Linux \texttt{RDTSC} verification remains an external hardware prerequisite (Section~\ref{sec:limitations}).
+
+\subsection{WebAssembly Portability and Byte-Identical Parity}
+Compiling our zero-C WebAssembly target for \texttt{wasm32-unknown-unknown} yields an $830.84$~KiB standalone \texttt{.wasm} binary containing zero floating-point types or opcodes. Executing this binary inside Node.js \texttt{v24.11.1} matches $100\%$ of our native Known Answer Tests byte-for-byte, completes live \texttt{0x0101} and \texttt{0x0102} sessions and Argon2id snapshot roundtrips, and peaks at $1.50$~MiB linear memory during protocol operation ($65.56$~MiB with $64$~MiB RFC~9106 Argon2id snapshots).
+
+\section{Empirical Evaluation and Adversarial Stress Testing}
+\label{sec:eval}
+
+We evaluate \textsc{DualBraid} across three tiers: (1)~matched discrete-event baseline ablations across $B \in \{64..1024\}$~B, (2)~live-cryptography Rust adversarial stress testing with peak-heap tracking, and (3)~multi-epoch amortized session and native-vs-WASM benchmarks.
+
+\subsection{Matched Discrete-Event Baseline Ablation}
+To evaluate RQ1 fairly, all six schemes run inside one discrete-event channel simulator (interactive bursts of $3\text{--}12$ messages/turn, bimodal reordering window $W = 10$, $40$ fast epochs and $25$ slow epochs per cell): single-PQ ML-KEM-1024 SPQR, single-family HQC-256, fair monolithic ML-KEM+HQC and ML-KEM+eFrodo hybrids (using identical $16$~B single-braid framing with per-frame X25519 in the outer header), and \textsc{DualBraid} ($20$~B dual-ACK framing).
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+    name=ax1,
+    ybar=2pt,
+    bar width=7pt,
+    width=0.42\textwidth,
+    height=4.7cm,
+    ymin=0, ymax=1650,
+    ylabel={Median Fast-PCS Latency (msgs)},
+    ylabel style={font=\scriptsize},
+    xlabel={Header Slot Budget $B$ (5\% Loss, $W=10$)},
+    xlabel style={font=\scriptsize},
+    symbolic x coords={64 B, 128 B, 256 B},
+    xtick=data,
+    tick label style={font=\scriptsize},
+    legend style={at={(0.98,0.97)}, anchor=north east, font=\tiny, draw=dbSlate!40, fill=white, fill opacity=0.92},
+    nodes near coords,
+    nodes near coords style={font=\tiny, rotate=90, anchor=west, /pgf/number format/fixed, /pgf/number format/precision=0},
+    grid=major,
+    grid style={dashed, gray!25},
+    title={(a) Fast-PCS Latency vs.\ Fair Baselines},
+    title style={font=\scriptsize\bfseries}
+  ]
+    \addplot[fill=dbSlate!50, draw=dbSlate] coordinates {(64 B, 152.5) (128 B, 68.0) (256 B, 40.5)};
+    \addplot[fill=dbBlue!80, draw=dbBlue] coordinates {(64 B, 232.0) (128 B, 103.0) (256 B, 52.0)};
+    \addplot[fill=dbAmber!80, draw=dbAmber] coordinates {(64 B, 1118.0) (128 B, 474.5) (256 B, 228.5)};
+    \legend{Single-PQ SPQR, DualBraid-HQC, Monolithic HQC}
+  \end{axis}
+
+  \begin{axis}[
+    name=ax2,
+    at={($(ax1.east)+(1.85cm,0)$)},
+    anchor=west,
+    width=0.42\textwidth,
+    height=4.7cm,
+    ymin=0, ymax=2000,
+    xmin=0, xmax=30,
+    xtick={0, 5, 15, 30},
+    ylabel={Median Backup PCS (msgs)},
+    ylabel style={font=\scriptsize},
+    xlabel={Packet Loss Rate (\%)},
+    xlabel style={font=\scriptsize},
+    tick label style={font=\scriptsize},
+    legend style={at={(0.03,0.97)}, anchor=north west, font=\tiny, draw=dbSlate!40, fill=white, fill opacity=0.92},
+    grid=major,
+    grid style={dashed, gray!25},
+    title={(b) Backup-PCS Scaling ($B = 128$~B, $W = 10$)},
+    title style={font=\scriptsize\bfseries}
+  ]
+    \addplot[color=dbTeal, thick, mark=*, mark size=1.8pt] coordinates {(0, 606) (5, 635) (15, 728) (30, 865)};
+    \addplot[color=dbRed, thick, dashed, mark=square*, mark size=1.8pt] coordinates {(0, 1217) (5, 1284) (15, 1423) (30, 1658)};
+    \addplot[color=dbBlue, thick, dotted, mark=triangle*, mark size=2pt] coordinates {(0, 825) (5, 898) (15, 1044) (30, 1221)};
+    \legend{DualBraid-HQC (adaptive), DualBraid-eFrodo (adaptive), DualBraid-HQC (static 50/50)}
+  \end{axis}
+\end{tikzpicture}
+\caption{Matched discrete-event ablation ($W = 10$). (a)~At $5\%$ loss ($B \in \{64, 128, 256\}$~B), \textsc{DualBraid}-HQC accelerates fast-PCS healing by $4.39\times$ to $4.82\times$ over monolithic ML-KEM+HQC ($7.70\times$ to $8.58\times$ for eFrodoKEM-1344) while staying within $1.28\times$ to $1.52\times$ of single-PQ SPQR. (b)~Adaptive scheduling accelerates backup-PCS healing by $1.34\times$ to $1.44\times$ over static $50/50$; HQC-256 heals $1.92\times$ to $2.03\times$ faster than eFrodoKEM-1344.}
+\label{fig:ablation}
+\end{figure*}
+
+Figure~\ref{fig:ablation} and Table~\ref{tab:ablation} establish four empirical conclusions:
+\begin{enumerate}
+  \item \textbf{Bandwidth-Constrained Regime ($B \in \{64, 128, 256\}$~B):} Across $0\%\text{--}30\%$ loss, \textsc{DualBraid}-HQC accelerates primary lattice PCS by \textbf{$3.92\times$ to $4.82\times$} over monolithic ML-KEM+HQC ($4.61\times$ at $B = 128$~B, $5\%$ loss: $103.0$ vs.\ $474.5$ messages) and by \textbf{$3.50\times$ to $4.14\times$} over single-family HQC-256 ($418.5$ messages), while remaining within \textbf{$1.28\times$ to $1.65\times$} of single-PQ SPQR ($68.0$ messages). With eFrodoKEM-1344, fast-PCS speedup reaches \textbf{$7.32\times$ to $8.58\times$}.
+  \item \textbf{High-Budget Crossover ($B \in \{512, 1024\}$~B):} Larger budgets narrow the absolute gap ($64.0$ vs.\ $23.5$ messages at $B = 1{,}024$~B, $2.72\times$), confirming that \textsc{DualBraid} yields its largest gain at tight messaging budgets ($B \le 256$~B).
+  \item \textbf{Backup Family Tradeoff:} HQC-256 heals backup epochs $1.92\times$ to $2.03\times$ faster than eFrodoKEM-1344, halves backup wire bytes, and reduces active two-braid RAM by $1.43\times$ to $1.45\times$.
+  \item \textbf{Poison Isolation:} Under permanent simulated $\BraidF$ corruption ($B = 128$~B, $15\%$ loss), adaptive $3k$-threshold $1/8$ backoff speeds $\BraidS$ healing from $959.0$ messages (static $50/50$) to $524.0$ messages ($1.83\times$ speedup, $0$ $\BraidS$ poison flushes).
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Matched Ablation Across Budgets ($5\%$ Loss, $W = 10$) and Poison Isolation ($15\%$ Loss)}
+\label{tab:ablation}
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Scheme (Budget / Profile)} & \textbf{Fast} & \textbf{Slow} & \textbf{Fast vs.} & \textbf{Sim RAM$^\dagger$} \\
+ & \textbf{Med.} & \textbf{Med.} & \textbf{Mono} & \textbf{(KiB)} \\
+\midrule
+\multicolumn{5}{@{}l@{}}{\textit{Bandwidth-Constrained Core ($B = 128$~B, $5\%$ Loss)}} \\
+Single-PQ SPQR (ML-KEM) & 68.0 & N/A & N/A & 1.77 \\
+Single-Family HQC-256-Only & 418.5 & N/A & N/A & 14.80 \\
+Monolithic ML-KEM + HQC & 474.5 & 474.5 & $1.00\times$ & 16.45 \\
+\textbf{DualBraid-HQC (adaptive)} & \textbf{103.0} & \textbf{635.0} & \textbf{$4.61\times$} & \textbf{16.56} \\
+Monolithic ML-KEM + eFrodo & 888.0 & 888.0 & $1.00\times$ & 23.81 \\
+\textbf{DualBraid-eFrodo (adaptive)} & \textbf{105.0} & \textbf{1,284.0} & \textbf{$8.46\times$} & \textbf{23.89} \\
+\midrule
+\multicolumn{5}{@{}l@{}}{\textit{Budget Crossover: Monolithic / DualBraid-HQC ($5\%$ Loss)}} \\
+$B = 64$~B & 1118 / 232 & 1118 / 1575 & $4.82\times$ & 17.21 / 17.28 \\
+$B = 256$~B & 228.5 / 52.0 & 228.5 / 305.0 & $4.39\times$ & 16.21 / 16.44 \\
+$B = 512$~B & 121.0 / 36.0 & 121.0 / 150.0 & $3.36\times$ & 16.36 / 16.53 \\
+$B = 1024$~B & 64.0 / 23.5 & 64.0 / 81.0 & $2.72\times$ & 16.06 / 16.59 \\
+\midrule
+\multicolumn{5}{@{}l@{}}{\textit{Permanent Simulated $\BraidF$ Poison ($B = 128$~B, $15\%$ Loss)}} \\
+DualBraid-HQC (static 50/50) & Stalled & 959.0 & N/A & 16.56 \\
+\textbf{DualBraid-HQC (adaptive)} & \textbf{Stalled} & \textbf{524.0} & \textbf{$1.83\times^*$} & \textbf{16.56} \\
+\bottomrule
+\multicolumn{5}{@{}p{0.96\columnwidth}@{}}{\scriptsize $^\dagger$Simulator two-braid RAM (excludes skipped-key cache); $^*1.83\times$ vs.\ static $50/50$.}
+\end{tabular}
+\end{table}
+
+\subsection{Live-Cryptography Adversarial Stress Testing}
+We executed our live-cryptography Rust stress harness against the complete unmodified protocol engine with exact error-variant checks, 40-frame lossless post-stress convergence drains, and a custom allocator tracking peak OS heap (Table~\ref{tab:stress}).
+
+\begin{enumerate}
+  \item \textbf{Burst Loss, Deep Outages, and Billion-Epoch Fast-Forward:} Across 45 Gilbert-Elliott burst-loss seeds ($10\%\text{--}50\%$ loss, observed bursts up to $90$ consecutive drops, including live $B = 64$~B profiles), \textsc{DualBraid} achieved \textbf{$0/45$ deadlocks} and $45/45$ coordinate convergence with zero unexpected errors or plaintext mismatches. Direct simultaneous bidirectional outage stress confirmed \textbf{$40/40$ clean recovery} after both \textbf{70-drop} and \textbf{500-drop} partitions with skipped-key storage capped at $256$ entries. Fast-forwarding a depth-32 tree frontier straight to epoch $10^9$ completed in \textbf{$21.30~\mu\text{s}$} median.
+  \item \textbf{$O(s^2)$ Schechter Cauchy Decode and Sub-Cap Transient Heap:} Across all 18 $(\text{KEM}, B, \text{parity})$ combinations ($0\%, 10\%, 30\%$ lost systematic chunks), transient decode heap remained strictly between \textbf{$0.19\times$ and $0.57\times$} of the session RAM ceiling ($23.0$~KiB for HQC-256 at $B = 128$~B, $10\%$ parity in \textbf{$4.00$~ms}; $33.8$~KiB at $B = 64$~B in \textbf{$14.47$~ms}; $61.5$~KiB peak for eFrodoKEM-1344 at $B = 64$~B, $30\%$ parity in \textbf{$101.11$~ms}), cutting worst-case transient heap by \textbf{$19.4\times$ to $29.1\times$} and $10\%$-parity $B = 64$~B latency by \textbf{$8.3\times$ to $12.3\times$} relative to dense Gauss-Jordan elimination.
+  \item \textbf{Hostile Floods and Layer-2 Fault Injection:} Interleaving $50{,}000$ hostile frames per suite with honest sessions rejected \textbf{$100{,}000/100{,}000$} hostile frames ($0$ false accepts) in $776.2$~ms (\texttt{0x0101}) and $861.6$~ms (\texttt{0x0102}) while healing both braids cleanly. Direct authenticated Layer-2 injection of $10{,}000$ out-of-window and wrong-phase chunks rejected $9{,}999/10{,}000$ (peak braid RAM $240$~B $\ll 44{,}629$~B cap), and malformed HQC keys flushed deterministically without poisoning state.
+  \item \textbf{Encrypted Outer Metadata and Slot Indistinguishability:} Across $3{,}000$ live frames ($B = 128$~B, $64$~B plaintext; $450$ $\BraidF$, $2{,}050$ $\BraidS$, $500$ $\mathsf{ACK\_ONLY}$), frame length stayed strictly constant at $344$~B, encrypted $44$~B outer metadata passed byte-uniformity ($\chi^2 = 241.9$, $z = -0.58$), pooled and per-class $128$~B slots passed uniformly ($\chi^2 \in [244.5, 266.0]$, $|z| \le 0.49$), and pairwise class distributions were indistinguishable ($\chi^2 \in [239.3, 249.4]$, $df = 255$, per-offset $\max z = 2.63$).
+\end{enumerate}
+
+\begin{table*}[t]
+\centering
+\caption{Live-Cryptography Adversarial Stress-Testing Summary (Zero Deadlocks, Zero Unexpected Errors, and Zero Plaintext Mismatches Across All Runs)}
+\label{tab:stress}
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Adversarial Scenario} & \textbf{Suite / $B$} & \textbf{Workload} & \textbf{Fault Profile} & \textbf{Healed $(e_F, e_S)$} & \textbf{Peak RAM} & \textbf{Peak Heap / Time} \\
+\midrule
+GE Burst Sweeps (10\%--50\%) & \texttt{0x0101} / 128--256 & 40 seeds $\times$ 1.4k--2.4k & Bursts up to 90 drops & (13.5--17.5, 2--4) & $\le 61.0\%$ & 236.7--296.8~KiB \\
+GE 20\% Live Tight Budget & \texttt{0x0101}, \texttt{0x0102} / 64 & 5 seeds $\times$ 2.4k--3.6k & Bursts up to 40 drops & (8--13, 0.5--1.0) & $\le 58.9\%$ & 240.5--370.8~KiB \\
+Simul.\ 70- \& 500-Drop Outages & \texttt{0x0101} / 128 & 2 bidirectional partitions & 70 \& 500 drops/dir & 40/40 recovered & $\le 60.0\%$ & Bounded (256-skip cap) \\
+Hostile Flood (100k Total) & \texttt{0x0101}, \texttt{0x0102} / 128 & 5.2k honest + 100k forged & 100k/100k rejected & (24, 3) \& (33, 2) & $\le 26.8\%$ & 776.2 / 861.6~ms \\
+Asymmetric Traffic (10:1, 50:1) & \texttt{0x0101} / 128--256 & 4.4k--8.2k msgs & 15\% burst / lossless & (10, 1) \& (11, 1) & $\le 60.9\%$ & 233.5--264.5~KiB \\
+Bidirectional Chaos & \texttt{0x0101} / 128, \texttt{0x0102} / 256 & 1.8k msgs/suite & 25\%L, $W{=}32$, 5\% flip & (13, 2) \& (26, 2) & $\le 55.3\%$ & 316.0 / 409.4~KiB \\
+5k Variable-Payload + Snapshot & \texttt{0x0101} / 128 & 5,000 msgs (0~B--64~KiB) & 10\% loss + Argon2id & (47, 7) & $60.6\%$ & 64.2~MiB$^*$ \\
+\bottomrule
+\multicolumn{7}{@{}p{0.96\textwidth}@{}}{\scriptsize $^*$Includes $64$~MiB transient RFC~9106 Argon2id snapshot derivation. Every stress run concludes with 40-frame lossless quiescence verification and 100\% coordinate convergence.}
+\end{tabular}
+\end{table*}
+
+\subsection{Multi-Epoch Amortized Latency and Native-vs-WASM Benchmarks}
+Figure~\ref{fig:bench} compares primitive medians between native \texttt{x86\_64} and portable \texttt{wasm32} (Node.js \texttt{v24.11.1}, 8-core Windows host, \texttt{rustc 1.99.0}). Portable WebAssembly runs within $0.98\times$ to $3.31\times$ of native \texttt{x86\_64}: $O(s^2)$ Schechter Cauchy encode plus $10\%$-parity HQC decode at $B = 128$~B matches native speed ($7.88$ vs.\ $8.06$~ms, $0.98\times$), HQC-256 decapsulation runs at $1.24\times$ ($9.77$ vs.\ $7.86$~ms), and ML-KEM-1024 / eFrodoKEM-1344 run at $2.93\times$ to $3.31\times$ due to scalar \texttt{wasm32} emulation.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+  \begin{axis}[
+    xbar=1.5pt,
+    bar width=4.6pt,
+    width=0.93\columnwidth,
+    height=5.0cm,
+    xmode=log,
+    xmin=1, xmax=100000,
+    xlabel={Median Latency ($\mu$s, log scale)},
+    xlabel style={font=\scriptsize},
+    symbolic y coords={CTX-256,ML-KEM Dec,X25519 DH,RS-HQC 128,HQC Dec,eFrodo Dec},
+    ytick=data,
+    tick label style={font=\scriptsize},
+    legend style={at={(0.98,0.04)}, anchor=south east, font=\tiny, draw=dbSlate!40, fill=white},
+    grid=major,
+    grid style={dashed, gray!25}
+  ]
+    \addplot[fill=dbBlue!85, draw=dbBlue] coordinates {
+      (4.59,CTX-256)
+      (44.69,ML-KEM Dec)
+      (54.38,X25519 DH)
+      (8056.8,RS-HQC 128)
+      (7857.1,HQC Dec)
+      (17538.3,eFrodo Dec)
+    };
+    \addplot[fill=dbTeal!75, draw=dbTeal] coordinates {
+      (6.60,CTX-256)
+      (143.54,ML-KEM Dec)
+      (129.42,X25519 DH)
+      (7884.8,RS-HQC 128)
+      (9771.8,HQC Dec)
+      (52917.6,eFrodo Dec)
+    };
+    \legend{Native \texttt{x86\_64}, Portable \texttt{wasm32}}
+  \end{axis}
+\end{tikzpicture}
+\caption{Native \texttt{x86\_64} versus portable \texttt{wasm32} primitive medians. \texttt{CTX-256} measures $256$~B seal + open; \texttt{RS-HQC 128} measures $14{,}421$~B HQC-256 ciphertext encoding plus $10\%$-parity Schechter Cauchy decoding at $B = 128$~B.}
+\label{fig:bench}
+\end{figure}
+
+Table~\ref{tab:bench} reports multi-epoch native session latency (\texttt{send + recv} pairs spanning full backup epochs under $10\%$ packet loss). Steady-state per-message medians stay flat at \textbf{$38.5\text{--}41.8~\mu\text{s}$} ($> 23{,}900$ messages/s) even with encrypted outer metadata and 128-bit Header MAC verification, while worst-case epoch-commit pauses drop to $14.17$~ms for default HQC-256 ($B = 128$~B) and $27.97$~ms at $B = 64$~B. Under lossless channels ($0\%$ loss), medians match within $0.2~\mu\text{s}$ and worst-case pauses drop to $10.22\text{--}10.57$~ms (\texttt{0x0101}) and $26.53\text{--}26.96$~ms (\texttt{0x0102}).
+
+\begin{table}[t]
+\centering
+\caption{Multi-Epoch Amortized Native Session Latency (10\% Loss) and Handshake Performance}
+\label{tab:bench}
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Suite / $B$} & \textbf{Mean} & \textbf{Median} & \textbf{p99} & \textbf{Max Pause} & \textbf{Peak Heap} \\
+ & \textbf{($\mu$s)} & \textbf{($\mu$s)} & \textbf{($\mu$s)} & \textbf{(ms)} & \textbf{(KiB)} \\
+\midrule
+\texttt{0x0101} / 64~B & 72.8 & 38.5 & 469.1 & 27.97 & 273.1 \\
+\texttt{0x0101} / 128~B & 80.2 & 39.5 & 332.8 & 14.17 & 266.7 \\
+\texttt{0x0101} / 256~B & 113.6 & 41.8 & 378.4 & 12.86 & 266.5 \\
+\midrule
+\texttt{0x0102} / 64~B & 90.3 & 38.7 & 691.2 & 58.82 & 375.2 \\
+\texttt{0x0102} / 128~B & 104.5 & 39.5 & 474.5 & 38.07 & 366.5 \\
+\texttt{0x0102} / 256~B & 137.7 & 41.5 & 392.6 & 31.48 & 364.9 \\
+\bottomrule
+\multicolumn{6}{@{}p{0.96\columnwidth}@{}}{\scriptsize Handshake medians ($B = 128$~B, native / WASM): \texttt{0x0101} $14.15 / 19.03$~ms ($1.35\times$); \texttt{0x0102} $35.56 / 109.25$~ms ($3.07\times$).}
+\end{tabular}
+\end{table}
+
+\section{Limitations and Open Problems}
+\label{sec:limitations}
+
+Five boundaries remain open prior to securing production user traffic:
+\begin{enumerate}
+  \item \textbf{Isolated Hardware Timing and Physical Side Channels:} Hardware-pinned bare-metal Linux \texttt{RDTSC} verification (isolated CPU cores, fixed frequency, SMT disabled), auditing upstream third-party dependencies, and physical power/EM masking countermeasures~\cite{salom2026hqcsca,jahandideh2026kyberbp,buschkowski2026hqcmasking} remain open engineering prerequisites.
+  \item \textbf{WebAssembly Host JIT Timing Boundary:} Zero-float WebAssembly eliminates source-level floating-point leakage, yet host JavaScript/WebAssembly JIT engines (e.g., V8 TurboFan) execute outside compiler-verified \texttt{x86\_64} constant-time guarantees.
+  \item \textbf{Post-Quantum Handshake Authentication:} Initial session establishment authenticates long-term identities via classical X25519 ($\mathrm{DH}_1..\mathrm{DH}_3$), securing sessions against passive HNDL adversaries while leaving initial pre-key authentication vulnerable to a future active quantum MITM; adding post-quantum signatures (such as ML-DSA-87) to pre-key bundles is orthogonal future work.
+  \item \textbf{Group Messaging Extension:} \textsc{DualBraid} targets two-party asynchronous sessions. Extending heterogeneous dual-cadence braiding to $N$-party groups via MLS TreeKEM or pairwise Sender Keys (where pairwise state scales as $\approx 84 N$~KiB) merits dedicated study.
+  \item \textbf{Proof-to-Code Refinement and Independent Audit:} Our mechanized models verify the protocol algebraically without a refinement proof down to Rust source; independent third-party cryptographic audit remains mandatory before production deployment.
+\end{enumerate}
+
+\section{Conclusion and Artifact Availability}
+\label{sec:conclusion}
+
+\textsc{DualBraid} shows that asynchronous post-quantum messaging achieves multi-family cryptographic diversity without sacrificing fast lattice post-compromise healing, header privacy, outage resilience, or bounded memory. Decoupling ML-KEM-1024 + X25519 from HQC-256 or eFrodoKEM-1344 over $O(s^2)$ table-free $\GF{2^{16}}$ Cauchy coding, integer stall isolation, a depth-32 GGM tree combiner, and encrypted outer headers accelerates primary healing by $3.92\times$ to $8.58\times$ over monolithic hybrids while staying within $1.28\times$ to $1.65\times$ of single-PQ SPQR under hard deterministic RAM limits.
+
+\textbf{Artifact Availability:} All protocol code, formal proofs, compiler-output verifiers, simulators, and stress harnesses are released openly under dual MIT/Apache-2.0 licensing at \url{https://github.com/VAMPAYR/dualbraid}.
+
+\section*{Acknowledgment and AI-Use Disclosure}
+The author conceived the research direction, defined the architectural requirements and evidence-gated Scrum verification workflow, directed all design iterations and peer-review revisions, inspected the outputs, and accepts sole responsibility for the accuracy, integrity, and limitations of this work. Generative AI research and coding assistants (Claude Opus~4.6 and Gemini-class models within an agentic workflow) were used under the author's direction to assist with Rust and WebAssembly implementation, Lean~4 and ProVerif formalization, discrete-event simulation and benchmark harnesses, and technical prose editing. Every formal theorem, compiler-output check, Known Answer Test, and benchmark metric reported in this paper was verified deterministically by standalone mechanical checkers (the Lean~4 kernel, ProVerif~2.05, LLVM/\texttt{x86\_64} assembly auditing, and executable test suites).
+
+\IEEEtriggeratref{39}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

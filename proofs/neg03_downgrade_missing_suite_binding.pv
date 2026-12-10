@@ -1,0 +1,94 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 Negative Control NEG-03: Handshake Omitting suite_id / B    *)
+(* Linked goal / threat: FG-05, TM-010 (SPEC-Sec.5.1, SPEC-Sec.7.1)           *)
+(* Vulnerability: Omitting suite_id and block size B from transcript/KDF lets *)
+(*   a Dolev-Yao MITM silently rewrite suite_id and B while peers agree on RK *)
+(* Expected ProVerif 2.05 outcome: RESULT ... is false (explicit attack!)     *)
+(* ========================================================================== *)
+
+type ver_t.
+type suite_t.
+type key_t.
+type scalar_t.
+type dh_pk_t.
+type ss_t.
+type kem_sk_t.
+type kem_pk_t.
+type kem_ct_t.
+type nonce_t.
+
+free net: channel.
+
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const SUITE_EFRODO1344: suite_t.
+const LBL_INIT: bitstring.
+const LBL_CTX: bitstring.
+
+fun dh_pk(scalar_t): dh_pk_t.
+fun dh_shared(scalar_t, dh_pk_t): ss_t.
+equation forall a: scalar_t, b: scalar_t;
+  dh_shared(a, dh_pk(b)) = dh_shared(b, dh_pk(a)).
+
+fun kem_pk(kem_sk_t): kem_pk_t.
+fun kem_enc_ct(kem_pk_t, bitstring): kem_ct_t.
+fun kem_enc_ss(kem_pk_t, bitstring): ss_t.
+reduc forall sk: kem_sk_t, r: bitstring;
+  kem_decap(sk, kem_enc_ct(kem_pk(sk), r)) = kem_enc_ss(kem_pk(sk), r).
+
+(* BUG: KDF omits suite_id and B (block size) from SID and Init derivation! *)
+fun sid_no_suite(ver_t, dh_pk_t, dh_pk_t, kem_ct_t): bitstring.
+fun init_no_suite(bitstring, ver_t, bitstring, ss_t, ss_t, ss_t): key_t.
+
+fun ctx_seal(bitstring, bitstring, key_t, nonce_t, bitstring): bitstring.
+reduc forall lbl: bitstring, sid_v: bitstring, k: key_t, n: nonce_t, pt: bitstring;
+  ctx_open(lbl, sid_v, k, n, ctx_seal(lbl, sid_v, k, n, pt)) = pt.
+
+event InitOfferedSuite(suite_t, nat, bitstring).
+event RespAcceptedSuite(suite_t, nat, bitstring).
+
+(* Downgrade-resistance query that FAILS when suite_id and B are unbound *)
+query s1: suite_t, s2: suite_t, b1: nat, b2: nat, sid_v: bitstring;
+  event(RespAcceptedSuite(s2, b2, sid_v)) &&
+  event(InitOfferedSuite(s1, b1, sid_v))
+  ==> s1 = s2 && b1 = b2.
+
+let InitiatorNoSuiteBind(ik_sk_i: scalar_t, ik_pk_r: dh_pk_t, spk_pk_r: dh_pk_t, pk_ml_r: kem_pk_t) =
+  new ek_sk_i: scalar_t;
+  let ek_pk_i = dh_pk(ek_sk_i) in
+  let ik_pk_i = dh_pk(ik_sk_i) in
+  new r_ml: bitstring;
+  let ct_ml = kem_enc_ct(pk_ml_r, r_ml) in
+  let ss_ml = kem_enc_ss(pk_ml_r, r_ml) in
+  let dh1 = dh_shared(ik_sk_i, spk_pk_r) in
+  let dh2 = dh_shared(ek_sk_i, spk_pk_r) in
+  let sid_v = sid_no_suite(VER_V1, ik_pk_i, ek_pk_i, ct_ml) in
+  let mk = init_no_suite(LBL_INIT, VER_V1, sid_v, dh1, dh2, ss_ml) in
+  new n0: nonce_t;
+  new pt0: bitstring;
+  let rec = ctx_seal(LBL_CTX, sid_v, mk, n0, pt0) in
+  event InitOfferedSuite(SUITE_HQC256, 128, sid_v);
+  out(net, (SUITE_HQC256, 128, ik_pk_i, ek_pk_i, ct_ml, n0, rec)).
+
+let ResponderNoSuiteBind(ik_sk_r: scalar_t, spk_sk_r: scalar_t, sk_ml_r: kem_sk_t) =
+  in(net, (s_wire: suite_t, b_wire: nat, ik_pk_i: dh_pk_t, ek_pk_i: dh_pk_t,
+           ct_ml: kem_ct_t, n0: nonce_t, rec: bitstring));
+  let ss_ml = kem_decap(sk_ml_r, ct_ml) in
+  let dh1 = dh_shared(spk_sk_r, ik_pk_i) in
+  let dh2 = dh_shared(spk_sk_r, ek_pk_i) in
+  let sid_v = sid_no_suite(VER_V1, ik_pk_i, ek_pk_i, ct_ml) in
+  let mk = init_no_suite(LBL_INIT, VER_V1, sid_v, dh1, dh2, ss_ml) in
+  let pt0 = ctx_open(LBL_CTX, sid_v, mk, n0, rec) in
+  event RespAcceptedSuite(s_wire, b_wire, sid_v).
+
+process
+  new ik_sk_i: scalar_t;
+  new ik_sk_r: scalar_t;
+  new spk_sk_r: scalar_t;
+  new sk_ml_r: kem_sk_t;
+  out(net, (dh_pk(ik_sk_i), dh_pk(ik_sk_r), dh_pk(spk_sk_r), kem_pk(sk_ml_r),
+            SUITE_HQC256, SUITE_EFRODO1344));
+  (
+    InitiatorNoSuiteBind(ik_sk_i, dh_pk(ik_sk_r), dh_pk(spk_sk_r), kem_pk(sk_ml_r))
+  | ResponderNoSuiteBind(ik_sk_r, spk_sk_r, sk_ml_r)
+  )

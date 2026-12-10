@@ -1,0 +1,348 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 (DEC-012) Formal Goal FG-05: Downgrade & Suite Binding      *)
+(* Spec clauses: SPEC-Sec.2.1, SPEC-Sec.2.2, SPEC-Sec.2.3, SPEC-Sec.5.1,      *)
+(*               SPEC-Sec.5.2, SPEC-Sec.6.2, SPEC-Sec.7.1, SPEC-Sec.7.2,      *)
+(*               SPEC-Sec.9.3                                                 *)
+(* Linked threats: TM-010 (ATK-07: active downgrade / Braid-S stripping)      *)
+(* ========================================================================== *)
+
+set preciseActions = true.
+
+(* Types *)
+type ver_t.
+type suite_t.
+type budget_t.
+type flag_t.
+type scalar_t.
+type dh_pk_t.
+type seed_t.
+type kem_pk_t.
+type kem_dk_t.
+type kem_ct_t.
+type ss_t.
+type key_t.
+type nonce_t.
+type tag_t.
+
+(* Public network channel *)
+free net: channel.
+
+(* Canonical DualBraid v1.1 Protocol Version, Suites, Budgets, and Flags *)
+const VER_V1: ver_t.
+
+const SUITE_HQC256: suite_t.              (* 0x0101 mandatory primary *)
+const SUITE_EFRODO1344: suite_t.          (* 0x0102 optional secondary *)
+const SUITE_FORBIDDEN_ZERO: suite_t.      (* 0x0000 uninitialized *)
+const SUITE_FORBIDDEN_CLASSICAL: suite_t. (* 0x0001 classical / single-PQ *)
+const SUITE_FORBIDDEN_MCELIECE: suite_t.  (* 0xFF01 excluded Classic McEliece *)
+
+const BUDGET_64: budget_t.
+const BUDGET_128: budget_t.
+const BUDGET_256: budget_t.
+
+const FIXED_PAD_1: flag_t.
+const FIXED_PAD_0: flag_t.
+
+(* All 13 Canonical SPEC-Sec.5.1 Domain Separation Labels (DEC-012) *)
+const LBL_TRANSCRIPT: bitstring. (* "DualBraid-v1-Transcript" *)
+const LBL_SID: bitstring.        (* "DualBraid-v1-SID" *)
+const LBL_SALT: bitstring.       (* "DualBraid-v1-Salt" *)
+const LBL_INIT: bitstring.       (* "DualBraid-v1-Init" *)
+const LBL_RK_F: bitstring.       (* "DualBraid-v1-RK-F" *)
+const LBL_RK_S: bitstring.       (* "DualBraid-v1-RK-S" *)
+const LBL_CF_STEP: bitstring.    (* "DualBraid-v1-CF-Step" *)
+const LBL_CF_USE: bitstring.     (* "DualBraid-v1-CF-Use" *)
+const LBL_CS_STEP: bitstring.    (* "DualBraid-v1-CS-Step" *)
+const LBL_CS_USE: bitstring.     (* "DualBraid-v1-CS-Use" *)
+const LBL_COMBINE: bitstring.    (* "DualBraid-v1-Combine" *)
+const LBL_CK: bitstring.         (* "DualBraid-v1-CK" *)
+const LBL_CTX: bitstring.        (* "DualBraid-v1-CTX" *)
+
+const CTX_TAG_HANDSHAKE: bitstring. (* u8(0x00) *)
+const DIR_I2R: bitstring.           (* u8(0x00) *)
+const DIR_R2I: bitstring.           (* u8(0x01) *)
+
+(* Strict Suite, Budget, and FIXED_PAD Validators (API-03, SPEC-Sec.2.1/2.2/2.3) *)
+reduc
+  validate_suite(SUITE_HQC256) = SUITE_HQC256;
+  validate_suite(SUITE_EFRODO1344) = SUITE_EFRODO1344.
+
+reduc
+  validate_budget(BUDGET_64) = BUDGET_64;
+  validate_budget(BUDGET_128) = BUDGET_128;
+  validate_budget(BUDGET_256) = BUDGET_256.
+
+reduc
+  validate_fixed_pad(FIXED_PAD_1) = FIXED_PAD_1.
+
+(* Cryptographic Primitives: Canonical X25519, Seed-Only ML-KEM-1024, Backup KEM *)
+fun dh_pk(scalar_t): dh_pk_t.
+fun dh_shared(scalar_t, dh_pk_t): ss_t.
+equation forall a: scalar_t, b: scalar_t;
+  dh_shared(a, dh_pk(b)) = dh_shared(b, dh_pk(a)).
+
+reduc forall b: scalar_t;
+  validate_x25519(dh_pk(b)) = dh_pk(b).
+
+fun mlkem_pk(seed_t): kem_pk_t.
+fun mlkem_dk(seed_t): kem_dk_t [private].
+fun mlkem_ct(kem_pk_t, bitstring): kem_ct_t.
+fun mlkem_ss(kem_pk_t, bitstring): ss_t.
+reduc forall s: seed_t, r: bitstring;
+  mlkem_decaps(mlkem_dk(s), mlkem_ct(mlkem_pk(s), r)) = mlkem_ss(mlkem_pk(s), r).
+
+fun backup_pk(suite_t, seed_t): kem_pk_t.
+fun backup_dk(suite_t, seed_t): kem_dk_t [private].
+fun backup_ct(suite_t, kem_pk_t, bitstring): kem_ct_t.
+fun backup_ss(suite_t, kem_pk_t, bitstring): ss_t.
+reduc forall su: suite_t, s: seed_t, r: bitstring;
+  backup_decaps(su, backup_dk(su, s), backup_ct(su, backup_pk(su, s), r)) =
+    backup_ss(su, backup_pk(su, s), r).
+
+(* Canonical Handshake Encoding Binding suite_id and Immutable Header Budget B *)
+fun encode_selected(ver_t, suite_t, budget_t, flag_t): bitstring [data].
+fun encode_ad(ver_t, suite_t, flag_t, bitstring, nat, nat, dh_pk_t, nonce_t, nonce_t): bitstring [data].
+
+(* SHAKE256 Combiners (SPEC-Sec.5.1, 5.2, 6.1, 6.2, DEC-012) *)
+fun shake256_tx_init(bitstring, ver_t, suite_t, bitstring,
+                     dh_pk_t, dh_pk_t, dh_pk_t, bitstring, bitstring): bitstring.
+fun shake256_sid(bitstring, ver_t, suite_t, bitstring): bitstring.
+
+fun shake256_init_xof(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t): bitstring.
+(* Single-pass symbolic abstraction of CF_Use(slice_cf0(init_xof)) + CS_Use(slice_cs0(init_xof)) -> Combine *)
+(* Keeps init_xof at single occurrence under 3 commutative DH equations; full CF/CS split proved in FG-01..04/06/07 *)
+fun shake256_init_combine(bitstring, bitstring, bitstring, ver_t, suite_t, bitstring, nat, nat, bitstring): bitstring.
+fun slice_cki2r(bitstring): key_t.
+fun slice_ckr2i(bitstring): key_t.
+fun shake256_ck_mk(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+
+(* 256-Bit CMT-4 CTX AEAD (SPEC-Sec.6.2, proved CMT-4 in FG-06) *)
+fun ctx_seal(bitstring, ver_t, suite_t, bitstring, key_t, nonce_t, bitstring, bitstring): bitstring.
+reduc forall lbl: bitstring, v: ver_t, s: suite_t, sid_v: bitstring,
+             k: key_t, n: nonce_t, ad: bitstring, pt: bitstring;
+  ctx_open(lbl, v, s, sid_v, k, n, ad, ctx_seal(lbl, v, s, sid_v, k, n, ad, pt)) = pt.
+
+(* Events *)
+event RespSeenEK(dh_pk_t, bitstring).
+event InitStarted(suite_t, ver_t, budget_t, dh_pk_t, dh_pk_t, dh_pk_t, bitstring, bitstring, bitstring).
+event RespAccepted(suite_t, ver_t, budget_t, dh_pk_t, dh_pk_t, dh_pk_t, bitstring, bitstring, bitstring).
+event ConfirmedSessionResp(suite_t, ver_t, budget_t, dh_pk_t, dh_pk_t, dh_pk_t, bitstring, bitstring, bitstring).
+event ConfirmedSessionInit(suite_t, ver_t, budget_t, dh_pk_t, dh_pk_t, dh_pk_t, bitstring, bitstring, bitstring).
+event ConfirmedForbiddenSuite(suite_t, ver_t, budget_t, bitstring, bitstring).
+
+(* SPEC-Sec.7.2 / ePrint 2026/727 Sec.3.2.2 canonical EK_I replay deduplication *)
+restriction ek: dh_pk_t, t1: bitstring, t2: bitstring;
+  event(RespSeenEK(ek, t1)) && event(RespSeenEK(ek, t2)) ==> t1 = t2.
+
+(* ========================================================================== *)
+(* Security Queries (MUST evaluate to true)                                   *)
+(* ========================================================================== *)
+
+(* 1. Responder-side injective downgrade-resilient agreement (DEC-012 mutual auth) *)
+query s: suite_t, v: ver_t, b: budget_t, iki: dh_pk_t, ikr: dh_pk_t, spkr: dh_pk_t,
+      off: bitstring, sel: bitstring, sid_v: bitstring;
+  inj-event(ConfirmedSessionResp(s, v, b, iki, ikr, spkr, off, sel, sid_v))
+  ==> inj-event(InitStarted(s, v, b, iki, ikr, spkr, off, sel, sid_v)).
+
+(* 2. Initiator-side injective downgrade-resilient agreement *)
+query s: suite_t, v: ver_t, b: budget_t, iki: dh_pk_t, ikr: dh_pk_t, spkr: dh_pk_t,
+      off: bitstring, sel: bitstring, sid_v: bitstring;
+  inj-event(ConfirmedSessionInit(s, v, b, iki, ikr, spkr, off, sel, sid_v))
+  ==> inj-event(RespAccepted(s, v, b, iki, ikr, spkr, off, sel, sid_v)).
+
+(* 3. No forbidden suite (0x0000, 0x0001, 0xFF01 Classic McEliece) or FIXED_PAD=0 confirms *)
+query s: suite_t, v: ver_t, b: budget_t, off: bitstring, sid_v: bitstring;
+  event(ConfirmedForbiddenSuite(s, v, b, off, sid_v)).
+
+(* ========================================================================== *)
+(* Positive Reachability Sanity Queries (MUST evaluate to false)              *)
+(* ========================================================================== *)
+
+query b: budget_t, iki: dh_pk_t, ikr: dh_pk_t, spkr: dh_pk_t,
+      off: bitstring, sel: bitstring, sid_v: bitstring;
+  event(ConfirmedSessionResp(SUITE_HQC256, VER_V1, b, iki, ikr, spkr, off, sel, sid_v)).
+
+query b: budget_t, iki: dh_pk_t, ikr: dh_pk_t, spkr: dh_pk_t,
+      off: bitstring, sel: bitstring, sid_v: bitstring;
+  event(ConfirmedSessionResp(SUITE_EFRODO1344, VER_V1, b, iki, ikr, spkr, off, sel, sid_v)).
+
+query s: suite_t, v: ver_t, b: budget_t, iki: dh_pk_t, ikr: dh_pk_t, spkr: dh_pk_t,
+      off: bitstring, sel: bitstring, sid_v: bitstring;
+  event(ConfirmedSessionInit(s, v, b, iki, ikr, spkr, off, sel, sid_v)).
+
+(* ========================================================================== *)
+(* Protocol Processes (PQXDH-Aligned Mutual X25519 + Dual-PQ Init)            *)
+(* ========================================================================== *)
+
+let Initiator(
+    pinned_suite: suite_t,
+    pinned_budget: budget_t,
+    ik_sk_i: scalar_t,
+    ik_pk_r: dh_pk_t,
+    spk_pk_r: dh_pk_t,
+    pk_ml_r: kem_pk_t,
+    pk_bk_r: kem_pk_t
+) =
+  let s_chk = validate_suite(pinned_suite) in
+  if s_chk = pinned_suite then
+  let b_chk = validate_budget(pinned_budget) in
+  if b_chk = pinned_budget then
+  let ik_pk_i = validate_x25519(dh_pk(ik_sk_i)) in
+  let ik_pk_r_v = validate_x25519(ik_pk_r) in
+  let spk_pk_r_v = validate_x25519(spk_pk_r) in
+  in(net, offered_bytes: bitstring);
+  let selected_bytes = encode_selected(VER_V1, pinned_suite, pinned_budget, FIXED_PAD_1) in
+  new session_salt: bitstring;
+  new ek_sk_i: scalar_t;
+  let ek_pk_i = validate_x25519(dh_pk(ek_sk_i)) in
+  new r_ml: bitstring;
+  new r_bk: bitstring;
+  let ct_ml = mlkem_ct(pk_ml_r, r_ml) in
+  let ss_ml = mlkem_ss(pk_ml_r, r_ml) in
+  let ct_bk = backup_ct(pinned_suite, pk_bk_r, r_bk) in
+  let ss_bk = backup_ss(pinned_suite, pk_bk_r, r_bk) in
+  (* PQXDH-aligned mutual X25519 triples (DH1, DH2, DH3) *)
+  let dh1 = dh_shared(ik_sk_i, spk_pk_r_v) in
+  let dh2 = dh_shared(ek_sk_i, ik_pk_r_v) in
+  let dh3 = dh_shared(ek_sk_i, spk_pk_r_v) in
+  let tx_hash = shake256_tx_init(LBL_TRANSCRIPT, VER_V1, pinned_suite, CTX_TAG_HANDSHAKE,
+                                 ik_pk_i, ik_pk_r_v, spk_pk_r_v, offered_bytes, selected_bytes) in
+  let sid_i = shake256_sid(LBL_SID, VER_V1, pinned_suite, tx_hash) in
+  let init_xof = shake256_init_xof(LBL_INIT, VER_V1, pinned_suite, sid_i, tx_hash, session_salt,
+                                   dh1, ik_pk_i, spk_pk_r_v,
+                                   dh2, ek_pk_i, ik_pk_r_v,
+                                   dh3, ek_pk_i, spk_pk_r_v,
+                                   ss_ml, ct_ml, pk_ml_r,
+                                   ss_bk, ct_bk, pk_bk_r) in
+  let comb0 = shake256_init_combine(LBL_COMBINE, LBL_CF_USE, LBL_CS_USE, VER_V1, pinned_suite, sid_i, 0, 0, init_xof) in
+  let ck_i2r = slice_cki2r(comb0) in
+  let ck_r2i = slice_ckr2i(comb0) in
+  let mk0 = shake256_ck_mk(LBL_CK, VER_V1, pinned_suite, sid_i, DIR_I2R, 0, 0, 0, ck_i2r) in
+  new hn0: nonce_t;
+  new pn0: nonce_t;
+  new init_pt: bitstring;
+  let ad0 = encode_ad(VER_V1, pinned_suite, FIXED_PAD_1, sid_i, 0, 0, ek_pk_i, hn0, pn0) in
+  let rec0 = ctx_seal(LBL_CTX, VER_V1, pinned_suite, sid_i, mk0, pn0, ad0, init_pt) in
+  event InitStarted(pinned_suite, VER_V1, pinned_budget, ik_pk_i, ik_pk_r_v, spk_pk_r_v,
+                    offered_bytes, selected_bytes, sid_i);
+  out(net, (VER_V1, pinned_suite, pinned_budget, FIXED_PAD_1, offered_bytes, selected_bytes,
+            session_salt, ek_pk_i, ct_ml, ct_bk, ad0, rec0));
+
+  (* Receive Responder's confirmation record *)
+  in(net, (ad1: bitstring, rec1: bitstring));
+  let encode_ad(v1, s_in, pad_in, sid_in, ec1, mn1, pk_dh_in, hn1, pn1) = ad1 in
+  if (v1 = VER_V1) && (sid_in = sid_i) && (ec1 = 0) && (mn1 = 0) then
+  let s_v = validate_suite(s_in) in
+  if s_v = pinned_suite then
+  let p_v = validate_fixed_pad(pad_in) in
+  if p_v = FIXED_PAD_1 then
+  let mk_r0 = shake256_ck_mk(LBL_CK, VER_V1, pinned_suite, sid_i, DIR_R2I, 0, 0, 0, ck_r2i) in
+  let pt1 = ctx_open(LBL_CTX, VER_V1, pinned_suite, sid_i, mk_r0, pn1, ad1, rec1) in
+  event ConfirmedSessionInit(pinned_suite, VER_V1, pinned_budget, ik_pk_i, ik_pk_r_v, spk_pk_r_v,
+                             offered_bytes, selected_bytes, sid_i).
+
+let Responder(
+    pinned_suite: suite_t,
+    pinned_budget: budget_t,
+    ik_pk_i_expected: dh_pk_t,
+    ik_sk_r: scalar_t,
+    spk_sk_r: scalar_t,
+    seed_ml_r: seed_t,
+    seed_bk_r: seed_t
+) =
+  let s_chk = validate_suite(pinned_suite) in
+  if s_chk = pinned_suite then
+  let b_chk = validate_budget(pinned_budget) in
+  if b_chk = pinned_budget then
+  let ik_pk_i_v = validate_x25519(ik_pk_i_expected) in
+  let ik_pk_r = validate_x25519(dh_pk(ik_sk_r)) in
+  let spk_pk_r = validate_x25519(dh_pk(spk_sk_r)) in
+  let pk_ml_r = mlkem_pk(seed_ml_r) in
+  let pk_bk_r = backup_pk(pinned_suite, seed_bk_r) in
+  in(net, (v_in: ver_t, s_in: suite_t, b_in: budget_t, pad_in: flag_t,
+           offered_in: bitstring, selected_in: bitstring,
+           salt_in: bitstring, ek_pk_i_in: dh_pk_t, ct_ml: kem_ct_t, ct_bk: kem_ct_t,
+           ad0: bitstring, rec0: bitstring));
+  if v_in = VER_V1 then
+  let s_v = validate_suite(s_in) in
+  if s_v = pinned_suite then
+  let b_v = validate_budget(b_in) in
+  if b_v = pinned_budget then
+  let p_v = validate_fixed_pad(pad_in) in
+  if p_v = FIXED_PAD_1 then
+  let encode_selected(vs, ss_sel, bs, ps) = selected_in in
+  if (vs = VER_V1) && (ss_sel = pinned_suite) && (bs = pinned_budget) && (ps = FIXED_PAD_1) then
+  let ek_pk_i_v = validate_x25519(ek_pk_i_in) in
+  new ek_tok: bitstring;
+  event RespSeenEK(ek_pk_i_v, ek_tok);
+  (* PQXDH-aligned mutual X25519 triples (DH1, DH2, DH3) *)
+  let dh1 = dh_shared(spk_sk_r, ik_pk_i_v) in
+  let dh2 = dh_shared(ik_sk_r, ek_pk_i_v) in
+  let dh3 = dh_shared(spk_sk_r, ek_pk_i_v) in
+  let ss_ml = mlkem_decaps(mlkem_dk(seed_ml_r), ct_ml) in
+  let ss_bk = backup_decaps(pinned_suite, backup_dk(pinned_suite, seed_bk_r), ct_bk) in
+  let tx_hash = shake256_tx_init(LBL_TRANSCRIPT, VER_V1, pinned_suite, CTX_TAG_HANDSHAKE,
+                                 ik_pk_i_v, ik_pk_r, spk_pk_r, offered_in, selected_in) in
+  let sid_r = shake256_sid(LBL_SID, VER_V1, pinned_suite, tx_hash) in
+  let init_xof = shake256_init_xof(LBL_INIT, VER_V1, pinned_suite, sid_r, tx_hash, salt_in,
+                                   dh1, ik_pk_i_v, spk_pk_r,
+                                   dh2, ek_pk_i_v, ik_pk_r,
+                                   dh3, ek_pk_i_v, spk_pk_r,
+                                   ss_ml, ct_ml, pk_ml_r,
+                                   ss_bk, ct_bk, pk_bk_r) in
+  let comb0 = shake256_init_combine(LBL_COMBINE, LBL_CF_USE, LBL_CS_USE, VER_V1, pinned_suite, sid_r, 0, 0, init_xof) in
+  let ck_i2r = slice_cki2r(comb0) in
+  let ck_r2i = slice_ckr2i(comb0) in
+  let encode_ad(va, sa, pa, sida, eca, mna, pka, hn0, pn0) = ad0 in
+  if (va = VER_V1) && (sa = pinned_suite) && (pa = FIXED_PAD_1) && (sida = sid_r) && (eca = 0) && (mna = 0) && (pka = ek_pk_i_v) then
+  let mk0 = shake256_ck_mk(LBL_CK, VER_V1, pinned_suite, sid_r, DIR_I2R, 0, 0, 0, ck_i2r) in
+  let pt0 = ctx_open(LBL_CTX, VER_V1, pinned_suite, sid_r, mk0, pn0, ad0, rec0) in
+  event RespAccepted(pinned_suite, VER_V1, pinned_budget, ik_pk_i_v, ik_pk_r, spk_pk_r,
+                     offered_in, selected_in, sid_r);
+  event ConfirmedSessionResp(pinned_suite, VER_V1, pinned_budget, ik_pk_i_v, ik_pk_r, spk_pk_r,
+                             offered_in, selected_in, sid_r);
+  (if (s_in = SUITE_FORBIDDEN_ZERO) || (s_in = SUITE_FORBIDDEN_CLASSICAL) || (s_in = SUITE_FORBIDDEN_MCELIECE) || (pad_in = FIXED_PAD_0) then
+     event ConfirmedForbiddenSuite(s_in, v_in, b_in, offered_in, sid_r))
+  |
+  (new hn1: nonce_t;
+   new pn1: nonce_t;
+   new resp_pt: bitstring;
+   let mk_r0 = shake256_ck_mk(LBL_CK, VER_V1, pinned_suite, sid_r, DIR_R2I, 0, 0, 0, ck_r2i) in
+   let ad1 = encode_ad(VER_V1, pinned_suite, FIXED_PAD_1, sid_r, 0, 0, spk_pk_r, hn1, pn1) in
+   let rec1 = ctx_seal(LBL_CTX, VER_V1, pinned_suite, sid_r, mk_r0, pn1, ad1, resp_pt) in
+   out(net, (ad1, rec1))).
+
+(* Attacker-exposed parser probe attempting forbidden suite acceptance *)
+let ForbiddenSuiteProbe =
+  in(net, (v_in: ver_t, s_in: suite_t, b_in: budget_t, pad_in: flag_t, off_in: bitstring, sid_in: bitstring));
+  let s_ok = validate_suite(s_in) in
+  let b_ok = validate_budget(b_in) in
+  let p_ok = validate_fixed_pad(pad_in) in
+  if (s_ok = SUITE_FORBIDDEN_ZERO) || (s_ok = SUITE_FORBIDDEN_CLASSICAL) || (s_ok = SUITE_FORBIDDEN_MCELIECE) || (p_ok = FIXED_PAD_0) then
+    event ConfirmedForbiddenSuite(s_ok, v_in, b_ok, off_in, sid_in).
+
+process
+  new ik_sk_i: scalar_t;
+  new ik_sk_r: scalar_t;
+  new spk_sk_r: scalar_t;
+  new seed_ml_r: seed_t;
+  new seed_bk_r: seed_t;
+  let ik_pk_i = dh_pk(ik_sk_i) in
+  let ik_pk_r = dh_pk(ik_sk_r) in
+  let spk_pk_r = dh_pk(spk_sk_r) in
+  let pk_ml_r = mlkem_pk(seed_ml_r) in
+  out(net, (ik_pk_i, ik_pk_r, spk_pk_r, pk_ml_r,
+            backup_pk(SUITE_HQC256, seed_bk_r),
+            backup_pk(SUITE_EFRODO1344, seed_bk_r)));
+  (
+    (!in(net, (su_i: suite_t, bu_i: budget_t));
+      Initiator(su_i, bu_i, ik_sk_i, ik_pk_r, spk_pk_r, pk_ml_r, backup_pk(su_i, seed_bk_r)))
+  | (!in(net, (su_r: suite_t, bu_r: budget_t));
+      Responder(su_r, bu_r, ik_pk_i, ik_sk_r, spk_sk_r, seed_ml_r, seed_bk_r))
+  | (!ForbiddenSuiteProbe)
+  )

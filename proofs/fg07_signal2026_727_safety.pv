@@ -1,0 +1,327 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 (DEC-012) Formal Goal FG-07: ePrint 2026/727 Safety Suite   *)
+(* Spec clauses: SPEC-Sec.5.1, SPEC-Sec.5.2, SPEC-Sec.6.1, SPEC-Sec.6.2,      *)
+(*               SPEC-Sec.7.1, SPEC-Sec.7.2, SPEC-Sec.7.3, SPEC-Sec.9.3       *)
+(* Linked threats: TM-012 (Weak State + DEC-012 Msg 0 FS), TM-013 (X25519     *)
+(*                 Torsion Key-Mangling Replay), TM-014 (None-Key KDF_CK)     *)
+(* ========================================================================== *)
+
+set preciseActions = true.
+
+(* Types *)
+type ver_t.
+type suite_t.
+type flag_t.
+type scalar_t.
+type dh_pk_t.
+type opt_dh_t.
+type seed_t.
+type kem_pk_t.
+type kem_dk_t.
+type kem_ct_t.
+type ss_t.
+type key_t.
+type opt_ck_t.
+type nonce_t.
+type tag_t.
+
+free net: channel.
+
+(* Constants *)
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const FIXED_PAD_1: flag_t.
+const LOW_ORDER_PT: dh_pk_t.
+const ZERO_CK: key_t.
+const NONE_CK: opt_ck_t.
+const NONE_DH: opt_dh_t.
+const CTX_TAG_HANDSHAKE: bitstring.
+const DIR_I2R: bitstring.
+
+(* All 13 Canonical SPEC-Sec.5.1 Domain Separation Labels (DEC-012) *)
+const LBL_TRANSCRIPT: bitstring. (* "DualBraid-v1-Transcript" *)
+const LBL_SID: bitstring.        (* "DualBraid-v1-SID" *)
+const LBL_SALT: bitstring.       (* "DualBraid-v1-Salt" *)
+const LBL_INIT: bitstring.       (* "DualBraid-v1-Init" *)
+const LBL_RK_F: bitstring.       (* "DualBraid-v1-RK-F" *)
+const LBL_RK_S: bitstring.       (* "DualBraid-v1-RK-S" *)
+const LBL_CF_STEP: bitstring.    (* "DualBraid-v1-CF-Step" *)
+const LBL_CF_USE: bitstring.     (* "DualBraid-v1-CF-Use" *)
+const LBL_CS_STEP: bitstring.    (* "DualBraid-v1-CS-Step" *)
+const LBL_CS_USE: bitstring.     (* "DualBraid-v1-CS-Use" *)
+const LBL_COMBINE: bitstring.    (* "DualBraid-v1-Combine" *)
+const LBL_CK: bitstring.         (* "DualBraid-v1-CK" *)
+const LBL_CTX: bitstring.        (* "DualBraid-v1-CTX" *)
+
+(* ========================================================================== *)
+(* Small-Subgroup X25519 Mangling Model + Canonical Torsion-Free Validator    *)
+(* ========================================================================== *)
+
+fun dh_pk(scalar_t): dh_pk_t.
+fun mangle(dh_pk_t, bitstring): dh_pk_t.
+fun dh_core(scalar_t, dh_pk_t): ss_t.
+equation forall a: scalar_t, b: scalar_t;
+  dh_core(a, dh_pk(b)) = dh_core(b, dh_pk(a)).
+
+reduc
+  forall a: scalar_t, b: scalar_t;
+    dh_raw(a, dh_pk(b)) = dh_core(a, dh_pk(b));
+  forall a: scalar_t, b: scalar_t, t: bitstring;
+    dh_raw(a, mangle(dh_pk(b), t)) = dh_core(a, dh_pk(b)).
+
+(* DualBraid SPEC-Sec.7.2 ValidatedX25519PublicKey rejects mangle() and LOW_ORDER_PT *)
+reduc forall b: scalar_t;
+  validate_x25519(dh_pk(b)) = dh_pk(b).
+
+(* Option wrappers for RecvChainState / Header DH (SPEC-Sec.7.3) *)
+fun SOME_DH(dh_pk_t): opt_dh_t [data].
+fun SOME_CK(key_t): opt_ck_t [data].
+
+reduc forall b: scalar_t;
+  require_valid_header_dh(SOME_DH(dh_pk(b))) = dh_pk(b).
+
+reduc forall k: key_t;
+  require_nonzero_ck(SOME_CK(k)) = k.
+
+(* ML-KEM-1024 and Backup HQC-256 Seed-Only Primitives *)
+fun mlkem_pk(seed_t): kem_pk_t.
+fun mlkem_dk(seed_t): kem_dk_t [private].
+fun mlkem_ct(kem_pk_t, bitstring): kem_ct_t.
+fun mlkem_ss(kem_pk_t, bitstring): ss_t.
+reduc forall s: seed_t, r: bitstring;
+  mlkem_decaps(mlkem_dk(s), mlkem_ct(mlkem_pk(s), r)) = mlkem_ss(mlkem_pk(s), r).
+
+fun backup_pk(seed_t): kem_pk_t.
+fun backup_dk(seed_t): kem_dk_t [private].
+fun backup_ct(kem_pk_t, bitstring): kem_ct_t.
+fun backup_ss(kem_pk_t, bitstring): ss_t.
+reduc forall s: seed_t, r: bitstring;
+  backup_decaps(backup_dk(s), backup_ct(backup_pk(s), r)) = backup_ss(backup_pk(s), r).
+
+(* SHAKE256 DualBraid v1.1 (DEC-012) Combiners and 256-bit CMT-4 CTX AEAD *)
+fun shake256_tx_init(bitstring, ver_t, suite_t, bitstring,
+                     dh_pk_t, dh_pk_t, dh_pk_t, dh_pk_t, kem_ct_t, kem_ct_t): bitstring.
+fun shake256_sid(bitstring, ver_t, suite_t, bitstring): bitstring.
+fun shake256_init_xof(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t): bitstring.
+fun slice_rkF0(bitstring): key_t.
+fun slice_cf0(bitstring): key_t.
+fun slice_rkS0(bitstring): key_t.
+fun slice_cs0(bitstring): key_t.
+
+fun shake256_cf_step(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cf_use(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cs_step(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cs_use(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_combine_cki2r(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t, key_t): key_t.
+fun shake256_ck_next(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+fun shake256_ck_mk(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+
+fun encode_ad(ver_t, suite_t, flag_t, bitstring, nat, nat, dh_pk_t, nonce_t): bitstring [data].
+fun ctx_seal(bitstring, ver_t, suite_t, bitstring, key_t, nonce_t, bitstring, bitstring): bitstring.
+reduc forall lbl: bitstring, v: ver_t, s: suite_t, sid_v: bitstring,
+             k: key_t, n: nonce_t, ad: bitstring, pt: bitstring;
+  ctx_open(lbl, v, s, sid_v, k, n, ad, ctx_seal(lbl, v, s, sid_v, k, n, ad, pt)) = pt.
+
+(* Persistent Storage Table: ConfirmedSession stores strictly post-step state *)
+(* (sid, rkF0, cf01, rkS0, cs01, ck1) -- NEVER spk_sk_r, cf0, cs0, mf00, ms00, ck0, or mk0 *)
+table persisted_confirmed(bitstring, key_t, key_t, key_t, key_t, key_t).
+
+(* Secrets *)
+free ik_sk_i: scalar_t [private].
+free ik_sk_r: scalar_t [private].
+free spk_sk_r: scalar_t [private].
+free init_msg_secret: bitstring [private].
+
+(* Events *)
+event RespSeenEK(dh_pk_t, bitstring).
+event PendingDiscarded(bitstring).
+event PersistedSession(bitstring, key_t, key_t, key_t, key_t, key_t).
+event ConfirmedMangledKey(dh_pk_t).
+event InvokedKdfCkOnNone(opt_ck_t).
+event SendInitMsg(bitstring, bitstring).
+event RecvInitMsg(bitstring, bitstring).
+event SessionConfirmedKey(dh_pk_t, bitstring, key_t, key_t).
+
+(* SPEC-Sec.7.2 / ePrint 2026/727 Sec.3.2.2 canonical EK_I replay deduplication *)
+restriction ek: dh_pk_t, t1: bitstring, t2: bitstring;
+  event(RespSeenEK(ek, t1)) && event(RespSeenEK(ek, t2)) ==> t1 = t2.
+
+(* ========================================================================== *)
+(* Security Queries (MUST evaluate to true)                                   *)
+(* ========================================================================== *)
+
+(* 1. TM-012 (Weak State): Medium-term SPKsk_R never leaks via persisted storage *)
+query attacker(spk_sk_r).
+
+(* 2. TM-012 (Weak State): Every persisted session implies prior SessionConfirmedKey *)
+query ek: dh_pk_t, sid_v: bitstring, rkf: key_t, cf: key_t, rks: key_t, cs: key_t, ck: key_t;
+  event(PersistedSession(sid_v, rkf, cf, rks, cs, ck))
+  ==> event(SessionConfirmedKey(ek, sid_v, rkf, rks)).
+
+(* 3. TM-012 (Weak State): Every persisted session implies prior verified RecvInitMsg *)
+query sid_v: bitstring, rkf: key_t, cf: key_t, rks: key_t, cs: key_t, ck: key_t, pt: bitstring;
+  event(PersistedSession(sid_v, rkf, cf, rks, cs, ck))
+  ==> event(RecvInitMsg(sid_v, pt)).
+
+(* 4. TM-012 + DEC-012 Intra-Epoch FS: Msg 0 remains secret after ConfirmedSession compromise *)
+query attacker(init_msg_secret).
+
+(* 5. TM-013 (X25519 Torsion Key-Mangling): No mangled or low-order key confirms *)
+query pk: dh_pk_t; event(ConfirmedMangledKey(pk)).
+
+(* 6. TM-013 (X25519 Replay Uniqueness): Equal (RK_F[0], RK_S[0]) implies equal ek & sid *)
+query ek1: dh_pk_t, ek2: dh_pk_t, sid1: bitstring, sid2: bitstring, rkf: key_t, rks: key_t;
+  event(SessionConfirmedKey(ek1, sid1, rkf, rks)) &&
+  event(SessionConfirmedKey(ek2, sid2, rkf, rks))
+  ==> (ek1 = ek2 && sid1 = sid2).
+
+(* 7. TM-014 (None-Key): KDF_CK is never invoked on None / unconfirmed chain *)
+query ck: opt_ck_t; event(InvokedKdfCkOnNone(ck)).
+
+(* 8. TM-014 + DEC-012 Mutual Auth: Responder-side injective initial message authentication *)
+query sid_v: bitstring, pt: bitstring;
+  inj-event(RecvInitMsg(sid_v, pt)) ==> inj-event(SendInitMsg(sid_v, pt)).
+
+(* ========================================================================== *)
+(* Positive Reachability Sanity Queries (MUST evaluate to false)              *)
+(* ========================================================================== *)
+
+query sid_v: bitstring, pt: bitstring; event(RecvInitMsg(sid_v, pt)).
+query sid_v: bitstring; event(PendingDiscarded(sid_v)).
+query sid_v: bitstring, rkf: key_t, cf: key_t, rks: key_t, cs: key_t, ck: key_t;
+  event(PersistedSession(sid_v, rkf, cf, rks, cs, ck)).
+
+(* ========================================================================== *)
+(* Protocol Processes (DualBraid v1.1 / DEC-012)                              *)
+(* ========================================================================== *)
+
+let HonestInitiator(pk_ik_r: dh_pk_t, pk_spk_r: dh_pk_t, pk_ml_r: kem_pk_t, pk_bk_r: kem_pk_t) =
+  let pk_ik_i = validate_x25519(dh_pk(ik_sk_i)) in
+  let pk_ik_r_v = validate_x25519(pk_ik_r) in
+  let pk_spk_r_v = validate_x25519(pk_spk_r) in
+  new sk_ek_i: scalar_t;
+  let pk_ek_i = validate_x25519(dh_pk(sk_ek_i)) in
+  new r_ml: bitstring;
+  new r_bk: bitstring;
+  new session_salt: bitstring;
+  let ct_ml = mlkem_ct(pk_ml_r, r_ml) in
+  let ss_ml = mlkem_ss(pk_ml_r, r_ml) in
+  let ct_bk = backup_ct(pk_bk_r, r_bk) in
+  let ss_bk = backup_ss(pk_bk_r, r_bk) in
+  let dh1 = dh_raw(ik_sk_i, pk_spk_r_v) in
+  let dh2 = dh_raw(sk_ek_i, pk_ik_r_v) in
+  let dh3 = dh_raw(sk_ek_i, pk_spk_r_v) in
+  let tx_h = shake256_tx_init(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_HANDSHAKE,
+                              pk_ik_i, pk_ik_r_v, pk_spk_r_v, pk_ek_i, ct_ml, ct_bk) in
+  let sid_i = shake256_sid(LBL_SID, VER_V1, SUITE_HQC256, tx_h) in
+  let init_xof = shake256_init_xof(LBL_INIT, VER_V1, SUITE_HQC256, sid_i, tx_h, session_salt,
+                                   dh1, pk_ik_i, pk_spk_r_v,
+                                   dh2, pk_ek_i, pk_ik_r_v,
+                                   dh3, pk_ek_i, pk_spk_r_v,
+                                   ss_ml, ct_ml, pk_ml_r,
+                                   ss_bk, ct_bk, pk_bk_r) in
+  let cf0 = slice_cf0(init_xof) in
+  let cs0 = slice_cs0(init_xof) in
+  let mf00 = shake256_cf_use(LBL_CF_USE, VER_V1, SUITE_HQC256, sid_i, 0, 0, cf0) in
+  let ms00 = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_i, 0, 0, cs0) in
+  let ck0 = shake256_combine_cki2r(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_i, 0, 0, mf00, ms00) in
+  let mk0 = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_i, DIR_I2R, 0, 0, 0, ck0) in
+  new pn0: nonce_t;
+  let ad0 = encode_ad(VER_V1, SUITE_HQC256, FIXED_PAD_1, sid_i, 0, 0, pk_ek_i, pn0) in
+  let rec0 = ctx_seal(LBL_CTX, VER_V1, SUITE_HQC256, sid_i, mk0, pn0, ad0, init_msg_secret) in
+  event SendInitMsg(sid_i, init_msg_secret);
+  out(net, (SOME_DH(pk_ek_i), session_salt, ct_ml, ct_bk, ad0, rec0)).
+
+let DualBraidResponder(pk_ik_i_expected: dh_pk_t, seed_ml_r: seed_t, seed_bk_r: seed_t) =
+  let pk_ik_i_v = validate_x25519(pk_ik_i_expected) in
+  let pk_ik_r = validate_x25519(dh_pk(ik_sk_r)) in
+  let pk_spk_r = validate_x25519(dh_pk(spk_sk_r)) in
+  let pk_ml_r = mlkem_pk(seed_ml_r) in
+  let pk_bk_r = backup_pk(seed_bk_r) in
+  in(net, (opt_ek_in: opt_dh_t, salt_in: bitstring, ct_ml: kem_ct_t, ct_bk: kem_ct_t,
+           ad0: bitstring, rec0: bitstring));
+  let ek_valid = require_valid_header_dh(opt_ek_in) in
+  new ek_tok: bitstring;
+  event RespSeenEK(ek_valid, ek_tok);
+  let dh1 = dh_raw(spk_sk_r, pk_ik_i_v) in
+  let dh2 = dh_raw(ik_sk_r, ek_valid) in
+  let dh3 = dh_raw(spk_sk_r, ek_valid) in
+  let ss_ml = mlkem_decaps(mlkem_dk(seed_ml_r), ct_ml) in
+  let ss_bk = backup_decaps(backup_dk(seed_bk_r), ct_bk) in
+  let tx_h = shake256_tx_init(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_HANDSHAKE,
+                              pk_ik_i_v, pk_ik_r, pk_spk_r, ek_valid, ct_ml, ct_bk) in
+  let sid_r = shake256_sid(LBL_SID, VER_V1, SUITE_HQC256, tx_h) in
+  let init_xof = shake256_init_xof(LBL_INIT, VER_V1, SUITE_HQC256, sid_r, tx_h, salt_in,
+                                   dh1, pk_ik_i_v, pk_spk_r,
+                                   dh2, ek_valid, pk_ik_r,
+                                   dh3, ek_valid, pk_spk_r,
+                                   ss_ml, ct_ml, pk_ml_r,
+                                   ss_bk, ct_bk, pk_bk_r) in
+  let rkF0 = slice_rkF0(init_xof) in
+  let cf0 = slice_cf0(init_xof) in
+  let rkS0 = slice_rkS0(init_xof) in
+  let cs0 = slice_cs0(init_xof) in
+  (* DEC-012: Extract single-use (MF[0,0], MS[0,0]), advance to (CF[0,1], CS[0,1]), zeroize roots *)
+  let mf00 = shake256_cf_use(LBL_CF_USE, VER_V1, SUITE_HQC256, sid_r, 0, 0, cf0) in
+  let cf01 = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_r, 0, 0, cf0) in
+  let ms00 = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_r, 0, 0, cs0) in
+  let cs01 = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_r, 0, 0, cs0) in
+  let ck0_opt = SOME_CK(shake256_combine_cki2r(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_r, 0, 0, mf00, ms00)) in
+  let encode_ad(va, sa, pa, sida, eca, mna, pka, pn0) = ad0 in
+  if (va = VER_V1) && (sa = SUITE_HQC256) && (pa = FIXED_PAD_1) && (sida = sid_r) && (eca = 0) && (mna = 0) && (pka = ek_valid) then
+  let ck0 = require_nonzero_ck(ck0_opt) in
+  if ck0 <> ZERO_CK then
+  let mk0 = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_r, DIR_I2R, 0, 0, 0, ck0) in
+  let ck1 = shake256_ck_next(LBL_CK, VER_V1, SUITE_HQC256, sid_r, DIR_I2R, 0, 0, 0, ck0) in
+  let pt0 = ctx_open(LBL_CTX, VER_V1, SUITE_HQC256, sid_r, mk0, pn0, ad0, rec0) in
+  (
+    event SessionConfirmedKey(ek_valid, sid_r, rkF0, rkS0);
+    event RecvInitMsg(sid_r, pt0);
+    (if ek_valid = LOW_ORDER_PT then event ConfirmedMangledKey(ek_valid))
+    |
+    (* Persist strictly post-confirmation ConfirmedSession: (rkF0, cf01, rkS0, cs01, ck1) *)
+    insert persisted_confirmed(sid_r, rkF0, cf01, rkS0, cs01, ck1)
+  )
+  else
+  (
+    event PendingDiscarded(sid_r)
+  ).
+
+let ValidatorProbe =
+  (
+    in(net, (pk_raw: dh_pk_t, t: bitstring));
+    let pk_m = mangle(pk_raw, t) in
+    let pk_ok = validate_x25519(pk_m) in
+    event ConfirmedMangledKey(pk_ok)
+  )
+  |
+  (
+    let ck_bad = require_nonzero_ck(NONE_CK) in
+    event InvokedKdfCkOnNone(NONE_CK)
+  ).
+
+let CompromisePersistedStorage =
+  get persisted_confirmed(sid_v, rkF, cf_next, rkS, cs_next, ck_post) in
+  event PersistedSession(sid_v, rkF, cf_next, rkS, cs_next, ck_post);
+  out(net, (sid_v, rkF, cf_next, rkS, cs_next, ck_post)).
+
+process
+  new seed_ml_r: seed_t;
+  new seed_bk_r: seed_t;
+  let pk_ik_i = dh_pk(ik_sk_i) in
+  let pk_ik_r = dh_pk(ik_sk_r) in
+  let pk_spk_r = dh_pk(spk_sk_r) in
+  let pk_ml_r = mlkem_pk(seed_ml_r) in
+  let pk_bk_r = backup_pk(seed_bk_r) in
+  out(net, (pk_ik_i, pk_ik_r, pk_spk_r, pk_ml_r, pk_bk_r));
+  (
+    (!HonestInitiator(pk_ik_r, pk_spk_r, pk_ml_r, pk_bk_r))
+  | (!DualBraidResponder(pk_ik_i, seed_ml_r, seed_bk_r))
+  | (!ValidatorProbe)
+  | (!CompromisePersistedStorage)
+  )

@@ -1,0 +1,42 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 Negative Control NEG-06: KDF_CK Invoked on NONE_CK          *)
+(* Linked goal / threat: FG-07, TM-014 (SPEC-Sec.4.1, ePrint 2026/727 Sec 3.1) *)
+(* Vulnerability: Omitting the UnconfirmedReceivingChain guard allows KDF_CK  *)
+(*   on public sentinel NONE_CK (0x00^32), breaking secrecy and auth          *)
+(* Expected ProVerif 2.05 outcome: RESULT ... is false (explicit attack!)     *)
+(* ========================================================================== *)
+
+type key_t.
+type nonce_t.
+
+free net: channel.
+free msg_under_none_ck: bitstring [private].
+
+const LBL_CK: bitstring.
+const LBL_CTX: bitstring.
+const NONE_CK: key_t.
+
+fun shake256_ck_mk(bitstring, bitstring, nat, key_t): key_t.
+fun ctx_seal(bitstring, bitstring, key_t, nonce_t, bitstring): bitstring.
+reduc forall lbl: bitstring, sid_v: bitstring, k: key_t, n: nonce_t, pt: bitstring;
+  ctx_open(lbl, sid_v, k, n, ctx_seal(lbl, sid_v, k, n, pt)) = pt.
+
+event InvokedKdfCkOnNone(key_t).
+
+(* Safety claims that FAIL when UnconfirmedReceivingChain guard is omitted *)
+query ck: key_t; event(InvokedKdfCkOnNone(ck)).
+query attacker(msg_under_none_ck).
+
+let UnsafeChainWithoutGuard(sid_v: bitstring) =
+  (* BUG: omits "if ck <> NONE_CK" before deriving message key! *)
+  let ck = NONE_CK in
+  event InvokedKdfCkOnNone(ck);
+  let mk = shake256_ck_mk(LBL_CK, sid_v, 0, ck) in
+  new n0: nonce_t;
+  let rec = ctx_seal(LBL_CTX, sid_v, mk, n0, msg_under_none_ck) in
+  out(net, (n0, rec)).
+
+process
+  new sid_v: bitstring;
+  out(net, (sid_v, NONE_CK));
+  UnsafeChainWithoutGuard(sid_v)

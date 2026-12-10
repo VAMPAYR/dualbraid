@@ -1,0 +1,214 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 (DEC-012) Formal Goal FG-02: PCS Profile 1 (Braid-S Heals)  *)
+(* Spec clauses: SPEC-Sec.4.1, SPEC-Sec.5.1, SPEC-Sec.5.2, SPEC-Sec.5.3,      *)
+(*               SPEC-Sec.6.1, SPEC-Sec.6.2, SPEC-Sec.9.2, SPEC-Sec.9.3       *)
+(* Linked threats: TM-003, TM-004, TM-009, TM-015                             *)
+(* ePrint 2026/727 Sec. 4.1.4 separate-state adversarial-braid composition:   *)
+(*   - Adversary learns ALL X25519 and ML-KEM-1024 secrets AND chooses        *)
+(*     Braid-F combiner inputs (ef_adv, mf_adv) arbitrarily from net.         *)
+(*   - Epoch 0 Braid-S state (rkS0, cs00, cs01, ck00) is TOTALLY compromised. *)
+(*   - Braid-S runs stateful epoch ratchet over state_chan_s_gen / resp.      *)
+(*   - After ONE honest Braid-S epoch completes post-compromise, proves:      *)
+(*       (1) Post-compromise plaintext & MK secrecy (and post-heal FS),       *)
+(*       (2) Post-compromise injective agreement under adversarial Braid-F.   *)
+(* ========================================================================== *)
+
+set preciseActions = true.
+
+type ver_t.
+type suite_t.
+type key_t.
+type nonce_t.
+type seed_t.
+type kem_pk_t.
+type kem_dk_t.
+type kem_ct_t.
+type ss_t.
+type sstate_t.
+
+free net: channel.
+free state_chan_s_gen: channel [private].
+free state_chan_s_resp: channel [private].
+
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const BRAID_TAG_S: bitstring.
+const CTX_TAG_BRAID_S: bitstring.
+const DIR_I2R: bitstring.
+
+(* All 13 Canonical SPEC-Sec.5.1 Domain Separation Labels (DEC-012) *)
+const LBL_TRANSCRIPT: bitstring.
+const LBL_SID: bitstring.
+const LBL_SALT: bitstring.
+const LBL_INIT: bitstring.
+const LBL_RK_F: bitstring.
+const LBL_RK_S: bitstring.
+const LBL_CF_STEP: bitstring.
+const LBL_CF_USE: bitstring.
+const LBL_CS_STEP: bitstring.
+const LBL_CS_USE: bitstring.
+const LBL_COMBINE: bitstring.
+const LBL_CK: bitstring.
+const LBL_CTX: bitstring.
+
+(* Seed-Only Backup KEM (HQC-256 / eFrodoKEM-1344) *)
+fun backup_pk(seed_t): kem_pk_t.
+fun backup_dk(seed_t): kem_dk_t [private].
+fun backup_ct(kem_pk_t, bitstring): kem_ct_t.
+fun backup_ss(kem_pk_t, bitstring): ss_t.
+reduc forall s: seed_t, r: bitstring;
+  backup_decaps(backup_dk(s), backup_ct(backup_pk(s), r)) = backup_ss(backup_pk(s), r).
+
+(* DualBraid v1.1 (DEC-012) Braid-S Key Derivation & Combiner *)
+fun shake256_salt(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring, nat, kem_pk_t): bitstring.
+fun shake256_tx_S(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, kem_ct_t, kem_pk_t): bitstring.
+fun shake256_rk_S(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring, ss_t, bitstring): key_t.
+fun shake256_cs_root_S(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring, ss_t, bitstring): key_t.
+fun shake256_cs_step(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cs_use(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_combine_ck(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t, key_t): key_t.
+fun shake256_ck_next(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+fun shake256_ck_mk(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+
+(* 256-Bit CMT-4 CTX AEAD *)
+fun ctx_seal(bitstring, ver_t, suite_t, bitstring, key_t, nonce_t, bitstring, bitstring): bitstring.
+reduc forall lbl: bitstring, v: ver_t, s: suite_t, sid_v: bitstring,
+             k: key_t, n: nonce_t, ad: bitstring, pt: bitstring;
+  ctx_open(lbl, v, s, sid_v, k, n, ad, ctx_seal(lbl, v, s, sid_v, k, n, ad, pt)) = pt.
+
+(* Stateful Braid-S Cell *)
+fun scell(nat, key_t, key_t, nat): sstate_t [data].
+
+(* Healed Post-Compromise Secret Plaintext *)
+free pt_healed_S_m0: bitstring [private].
+
+(* Events *)
+event GenSCellStep(nat, bitstring).
+event RespSCellStep(nat, bitstring).
+event PreHealCompromised(bitstring, key_t, key_t).
+event BraidSHealed(bitstring, nat, kem_pk_t, kem_ct_t).
+event SendHealedS(bitstring, nat, nat, key_t, nat, bitstring).
+event RecvHealedS(bitstring, nat, nat, key_t, nat, bitstring).
+event CompromiseSeedS(bitstring, nat).
+event CompromiseRootSAfterHeal(bitstring, nat, key_t, key_t).
+
+(* Inductive cell-linearity lemmas (proved by ProVerif) *)
+lemma st: nat, t1: bitstring, t2: bitstring;
+  event(GenSCellStep(st, t1)) && event(GenSCellStep(st, t2)) ==> t1 = t2.
+
+lemma st: nat, t1: bitstring, t2: bitstring;
+  event(RespSCellStep(st, t1)) && event(RespSCellStep(st, t2)) ==> t1 = t2.
+
+(* ========================================================================== *)
+(* Security Queries (MUST evaluate to true)                                   *)
+(* ========================================================================== *)
+
+(* 1. Post-Compromise Confidentiality + Post-Heal Intra-Epoch FS (DEC-012):   *)
+(*    Even with Braid-F 100% adversarial, Epoch 0 totally compromised, AND    *)
+(*    (rkS1, cs1_next, ck1_post_m0) leaked AFTER msg 0, pt_healed_S_m0 stays  *)
+(*    secret to the attacker!                                                 *)
+query attacker(pt_healed_S_m0).
+
+(* 2. Post-Compromise Message-Key Secrecy for all honest healed Braid-S epochs *)
+query sid_v: bitstring, es: nat, ef_adv: nat, mf_adv: key_t, n: nat, mk: key_t, pt: bitstring;
+  event(SendHealedS(sid_v, es, ef_adv, mf_adv, n, pt)) && attacker(pt)
+  ==> event(CompromiseSeedS(sid_v, es)).
+
+(* 3. Post-Compromise Injective Agreement under arbitrary adversarial Braid-F *)
+query sid_v: bitstring, es: nat, ef_adv: nat, mf_adv: key_t, n: nat, pt: bitstring;
+  inj-event(RecvHealedS(sid_v, es, ef_adv, mf_adv, n, pt))
+  ==> inj-event(SendHealedS(sid_v, es, ef_adv, mf_adv, n, pt)).
+
+(* ========================================================================== *)
+(* Positive Reachability Sanity Queries (MUST evaluate to false)              *)
+(* ========================================================================== *)
+
+query sid_v: bitstring, rk: key_t, cs: key_t;
+  event(PreHealCompromised(sid_v, rk, cs)).
+
+query sid_v: bitstring, es: nat, pk: kem_pk_t, ct: kem_ct_t;
+  event(BraidSHealed(sid_v, es, pk, ct)).
+
+query sid_v: bitstring, es: nat, ef_adv: nat, mf_adv: key_t, n: nat, pt: bitstring;
+  event(RecvHealedS(sid_v, es, ef_adv, mf_adv, n, pt)).
+
+(* ========================================================================== *)
+(* Braid-S Honest Post-Compromise Healing Protocol (Separate-State Sec 4.1.4) *)
+(* ========================================================================== *)
+
+let BraidSGeneratorHeal(sid_v: bitstring, salt0: bitstring, pk_s1_pub: channel) =
+  in(state_chan_s_gen, scell(=0, rks0, cs01, step));
+  new tok: bitstring;
+  event GenSCellStep(step, tok);
+  (* Generate fresh 32 B seed_S1 post-compromise; expand volatile (pk, dk) *)
+  new seed_s1: seed_t;
+  let pk_s1 = backup_pk(seed_s1) in
+  (* Honest post-compromise PK delivery (passive during healing per SCKA PCS) *)
+  out(net, pk_s1);
+  out(pk_s1_pub, pk_s1);
+  (* Receive Responder's ciphertext ct_s1 *)
+  in(pk_s1_pub, ct_s1: kem_ct_t);
+  let ss_s1 = backup_decaps(backup_dk(seed_s1), ct_s1) in
+  let esalt_s1 = shake256_salt(LBL_SALT, VER_V1, SUITE_HQC256, sid_v, salt0, BRAID_TAG_S, 0, pk_s1) in
+  let tx_s1 = shake256_tx_S(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_BRAID_S, sid_v, 0, 0, ct_s1, pk_s1) in
+  let rks1 = shake256_rk_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rks0, esalt_s1, ss_s1, tx_s1) in
+  let cs10 = shake256_cs_root_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rks0, esalt_s1, ss_s1, tx_s1) in
+  (* Adversary supplies arbitrary Braid-F outputs (ef_adv, mf_adv) per Sec 4.1.4! *)
+  in(net, (ef_adv: nat, mf_adv: key_t));
+  let ms10 = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_v, 1, ef_adv, cs10) in
+  let cs1_next = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_v, 1, ef_adv, cs10) in
+  let ck1_0 = shake256_combine_ck(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, ef_adv, 1, mf_adv, ms10) in
+  let mk1_0 = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, ef_adv, 1, 0, ck1_0) in
+  let ck1_1 = shake256_ck_next(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, ef_adv, 1, 0, ck1_0) in
+  new n_iv: nonce_t;
+  let ad = (VER_V1, SUITE_HQC256, sid_v, ef_adv, 1, 0, n_iv) in
+  let rec = ctx_seal(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk1_0, n_iv, ad, pt_healed_S_m0) in
+  event BraidSHealed(sid_v, 1, pk_s1, ct_s1);
+  event SendHealedS(sid_v, 1, ef_adv, mf_adv, 0, pt_healed_S_m0);
+  out(net, (n_iv, ad, rec));
+  (* Post-msg-0 root-schedule + ck1_1 compromise testing DEC-012 intra-epoch FS after healing *)
+  event CompromiseRootSAfterHeal(sid_v, 1, rks1, cs1_next);
+  out(net, (rks1, cs1_next, ck1_1));
+  out(state_chan_s_gen, scell(1, rks1, cs1_next, step + 1)).
+
+let BraidSResponderHeal(sid_v: bitstring, salt0: bitstring, pk_s1_pub: channel) =
+  in(state_chan_s_resp, scell(=0, rks0, cs01, step));
+  new tok: bitstring;
+  event RespSCellStep(step, tok);
+  in(pk_s1_pub, pk_s1: kem_pk_t);
+  new r_bk1: bitstring;
+  let ct_s1 = backup_ct(pk_s1, r_bk1) in
+  let ss_s1 = backup_ss(pk_s1, r_bk1) in
+  out(net, ct_s1);
+  out(pk_s1_pub, ct_s1);
+  let esalt_s1 = shake256_salt(LBL_SALT, VER_V1, SUITE_HQC256, sid_v, salt0, BRAID_TAG_S, 0, pk_s1) in
+  let tx_s1 = shake256_tx_S(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_BRAID_S, sid_v, 0, 0, ct_s1, pk_s1) in
+  let rks1 = shake256_rk_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rks0, esalt_s1, ss_s1, tx_s1) in
+  let cs10 = shake256_cs_root_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rks0, esalt_s1, ss_s1, tx_s1) in
+  (* Adversary supplies arbitrary Braid-F outputs (ef_adv, mf_adv) per Sec 4.1.4! *)
+  in(net, (ef_adv: nat, mf_adv: key_t, n_iv: nonce_t, rec: bitstring));
+  let ms10 = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_v, 1, ef_adv, cs10) in
+  let cs1_next = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_v, 1, ef_adv, cs10) in
+  let ck1_0 = shake256_combine_ck(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, ef_adv, 1, mf_adv, ms10) in
+  let mk1_0 = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, ef_adv, 1, 0, ck1_0) in
+  let ad = (VER_V1, SUITE_HQC256, sid_v, ef_adv, 1, 0, n_iv) in
+  let pt = ctx_open(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk1_0, n_iv, ad, rec) in
+  event RecvHealedS(sid_v, 1, ef_adv, mf_adv, 0, pt);
+  out(state_chan_s_resp, scell(1, rks1, cs1_next, step + 1)).
+
+process
+  new sid_v: bitstring;
+  new salt0: bitstring;
+  new rkS0: key_t;
+  new cs00: key_t;
+  let cs01 = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_v, 0, 0, cs00) in
+  (* Total pre-heal compromise: leak ALL epoch 0 Braid-S state + ALL Braid-F secrets *)
+  event PreHealCompromised(sid_v, rkS0, cs01);
+  out(net, (sid_v, salt0, rkS0, cs00, cs01));
+  new pk_s1_sync: channel;
+  (
+    out(state_chan_s_gen, scell(0, rkS0, cs01, 0))
+  | out(state_chan_s_resp, scell(0, rkS0, cs01, 0))
+  | BraidSGeneratorHeal(sid_v, salt0, pk_s1_sync)
+  | BraidSResponderHeal(sid_v, salt0, pk_s1_sync)
+  )

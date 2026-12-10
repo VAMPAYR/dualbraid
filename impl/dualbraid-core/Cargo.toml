@@ -1,0 +1,33 @@
+[package]
+name = "dualbraid-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "DualBraid v1.1 constant-time zero-floating-point post-quantum dual-cadence ratchet core"
+
+[features]
+default = []
+# Exports #[unsafe(no_mangle)] extern "C" constant-time audit kernels and negative controls
+# strictly for the SPEC-Sec.8.3 dual-profile LLVM IR and x86_64 assembly CI scanner.
+ct-audit-exports = []
+
+[dependencies]
+libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem1024"] }
+curve25519-dalek = { version = "5.1.0", default-features = false, features = ["precomputed-tables", "zeroize"] }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+sha3 = { version = "0.12.0", default-features = false, features = ["zeroize"] }
+shake = { version = "0.1.0", default-features = false, features = ["zeroize"] }
+chacha20 = { version = "0.10.2", default-features = false, features = ["xchacha", "zeroize"] }
+poly1305 = { version = "0.9.1", default-features = false, features = ["zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+subtle = { version = "2.6.1", default-features = false, features = ["const-generics", "core_hint_black_box"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc", "derive"] }
+getrandom = { version = "0.4.3", default-features = false, features = ["sys_rng"] }
+
+[dev-dependencies]
+ml-kem = { version = "0.3.4", default-features = false, features = ["zeroize"] }
+hqc-kem = "0.1.0-rc.0"
+frodo-kem-rs = { version = "0.10.0", default-features = false, features = ["efrodo1344shake", "hazmat"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+hex = "0.4.3"

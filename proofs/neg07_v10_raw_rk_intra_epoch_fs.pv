@@ -1,0 +1,69 @@
+(* ========================================================================== *)
+(* DualBraid v1.0 Regression Control NEG-07: Raw (RK_F, RK_S) Intra-Epoch FS  *)
+(* Linked goal / threat / decision: FG-01, TM-012, TM-018, DEC-012, DIR-005   *)
+(* Vulnerability (DualBraid v1.0 Counterexample 1):                           *)
+(*   In v1.0, DualBraid-v1-Combine(e_F, e_S, RK_F, RK_S) fed live RK_F and    *)
+(*   RK_S directly into the epoch combiner. Retaining (RK_F[1], RK_S[0]) in   *)
+(*   RAM during epoch (1,0) lets a CompromiseRK attacker recompute CK_0 and   *)
+(*   decrypt prior message (1,0,0) AFTER CK has ratcheted forward to CK_1.    *)
+(* Expected ProVerif 2.05 outcome:                                            *)
+(*   RESULT not attacker(pt_epoch_1_0_msg0[]) is false.                       *)
+(* ========================================================================== *)
+
+type ver_t.
+type suite_t.
+type key_t.
+type nonce_t.
+type ss_t.
+
+free net: channel.
+free pt_epoch_1_0_msg0: bitstring [private].
+
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const DIR_I2R: bitstring.
+const LBL_RK_F: bitstring.
+const LBL_COMBINE: bitstring.
+const LBL_CK: bitstring.
+const LBL_CTX: bitstring.
+
+fun shake256_rk_F_v10(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring, ss_t, ss_t, bitstring): key_t.
+(* v1.0 BUG: raw RK_F and RK_S passed directly into DualBraid-v1-Combine *)
+fun shake256_combine_v10(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t, key_t): key_t.
+fun shake256_ck_next(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+fun shake256_ck_mk(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+
+fun ctx_seal(bitstring, ver_t, suite_t, bitstring, key_t, nonce_t, bitstring, bitstring): bitstring.
+reduc forall lbl: bitstring, v: ver_t, s: suite_t, sid_v: bitstring,
+             k: key_t, n: nonce_t, ad: bitstring, pt: bitstring;
+  ctx_open(lbl, v, s, sid_v, k, n, ad, ctx_seal(lbl, v, s, sid_v, k, n, ad, pt)) = pt.
+
+event SentMsg0(bitstring, nat, nat, nat).
+event CompromiseRK_AfterMsg0(bitstring, nat, nat, key_t, key_t).
+
+(* Intra-epoch FS claim that FAILS under DualBraid v1.0 (fixed by DEC-012 CF/CS) *)
+query attacker(pt_epoch_1_0_msg0).
+
+process
+  new sid_v: bitstring;
+  new rkF0: key_t;
+  new rkS0: key_t;
+  new esalt_F0: bitstring;
+  new ss_ml0: ss_t;
+  new ss_dh0: ss_t;
+  new tx_F0: bitstring;
+  out(net, (sid_v, esalt_F0, tx_F0));
+  (* Enter epoch (1,0) using v1.0 raw Combine(1, 0, RK_F[1], RK_S[0]) *)
+  let rkF1 = shake256_rk_F_v10(LBL_RK_F, VER_V1, SUITE_HQC256, sid_v, 0, rkF0, esalt_F0, ss_ml0, ss_dh0, tx_F0) in
+  let ck10_0 = shake256_combine_v10(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, 1, 0, rkF1, rkS0) in
+  (* Send msg 0 and ratchet CK forward to ck10_1 (zeroizing mk0 and ck10_0) *)
+  let mk0 = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, 1, 0, 0, ck10_0) in
+  let ck10_1 = shake256_ck_next(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, 1, 0, 0, ck10_0) in
+  new n0: nonce_t;
+  let ad0 = (VER_V1, SUITE_HQC256, sid_v, 1, 0, 0, n0) in
+  let rec0 = ctx_seal(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk0, n0, ad0, pt_epoch_1_0_msg0) in
+  event SentMsg0(sid_v, 1, 0, 0);
+  out(net, (n0, ad0, rec0));
+  (* Compromise AFTER msg 0 is zeroized: leaks live (rkF1, rkS0, ck10_1) only *)
+  event CompromiseRK_AfterMsg0(sid_v, 1, 0, rkF1, rkS0);
+  out(net, (rkF1, rkS0, ck10_1))

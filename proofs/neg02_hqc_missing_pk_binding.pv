@@ -1,0 +1,55 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 Negative Control NEG-02: HQC Combiner Omitting pk_backup    *)
+(* Linked goal / threat: FG-02, FG-06, TM-004 (SPEC-Sec.5.2, ePrint 2025/1416 *)
+(*   Kramer, Struck, and Weishaupl, Theorem 4 and Table 6)                    *)
+(* Vulnerability: Omitting pk_backup from DualBraid-v1-RK-S transcript lets a *)
+(*   MAL-BIND-K-PK ciphertext decapsulate to identical RK_S under pk1 <> pk2  *)
+(* Expected ProVerif 2.05 outcome: RESULT ... is false (explicit attack!)     *)
+(* ========================================================================== *)
+
+type ver_t.
+type suite_t.
+type key_t.
+type pk_t.
+type ct_t.
+type ss_t.
+type slot_t.
+
+free net: channel.
+
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const LBL_RK_S: bitstring.
+const SLOT_PK1: slot_t.
+const SLOT_PK2: slot_t.
+
+(* Maliciously re-encapsulating HQC ciphertext with identical ss under pk1 <> pk2 *)
+fun hqc_malbind_ct(pk_t, pk_t, ss_t): ct_t.
+
+reduc
+  forall pk1: pk_t, pk2: pk_t, ss: ss_t;
+    hqc_decap_unsafe(SLOT_PK1, pk1, hqc_malbind_ct(pk1, pk2, ss)) = ss;
+  forall pk1: pk_t, pk2: pk_t, ss: ss_t;
+    hqc_decap_unsafe(SLOT_PK2, pk2, hqc_malbind_ct(pk1, pk2, ss)) = ss.
+
+(* BUG: DualBraid-v1-RK-S omits pk_backup from transcript binding! *)
+fun rk_S_missing_pk(bitstring, ver_t, suite_t, bitstring, nat, key_t, ss_t, ct_t): key_t.
+
+event BraidSDerivedNoPK(bitstring, pk_t, ct_t, key_t).
+
+(* Key-commitment claim that FAILS when pk_backup is omitted *)
+query sid_v: bitstring, pk1: pk_t, pk2: pk_t, ct: ct_t, rk: key_t;
+  event(BraidSDerivedNoPK(sid_v, pk1, ct, rk)) &&
+  event(BraidSDerivedNoPK(sid_v, pk2, ct, rk))
+  ==> pk1 = pk2.
+
+let UnsafeBraidSOracle =
+  !
+  in(net, (sl: slot_t, sid_v: bitstring, es: nat, rks_prev: key_t, pk_bk: pk_t, ct_bk: ct_t));
+  let ss_bk = hqc_decap_unsafe(sl, pk_bk, ct_bk) in
+  let rks_next = rk_S_missing_pk(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, es, rks_prev, ss_bk, ct_bk) in
+  event BraidSDerivedNoPK(sid_v, pk_bk, ct_bk, rks_next);
+  out(net, rks_next).
+
+process
+  UnsafeBraidSOracle

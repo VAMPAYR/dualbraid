@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "dualbraid-file"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "DualBraid v1.1 non-novel engineering utility for post-quantum at-rest file encryption (SPEC-Sec.5.3, SPEC-Sec.6.3)"
+
+[lib]
+name = "dualbraid_file"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dualbraid-file"
+path = "src/main.rs"
+
+[dependencies]
+dualbraid-core = { path = "../dualbraid-core" }
+libcrux-ml-kem = { version = "0.0.12", default-features = false, features = ["mlkem1024"] }
+curve25519-dalek = { version = "5.1.0", default-features = false, features = ["precomputed-tables", "zeroize"] }
+x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
+sha3 = { version = "0.12.0", default-features = false, features = ["zeroize"] }
+shake = { version = "0.1.0", default-features = false, features = ["zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+subtle = { version = "2.6.1", default-features = false, features = ["const-generics", "core_hint_black_box"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc", "derive"] }
+getrandom = { version = "=0.4.3", default-features = false, features = ["sys_rng"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+hex = "0.4.3"
+clap = { version = "4.6.10", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"
+
+[profile.test]
+opt-level = 3

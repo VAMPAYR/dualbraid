@@ -1,0 +1,96 @@
+(* ========================================================================== *)
+(* DualBraid v1.0 Regression Control NEG-08: Missing Initiator Identity Auth  *)
+(* Linked goal / threat / decision: FG-05, FG-07, TM-010, DEC-012, DIR-005    *)
+(* Vulnerability (DualBraid v1.0 Counterexample 2):                           *)
+(*   In v1.0, DualBraid-v1-Init omitted Initiator long-term IK_I DH binding   *)
+(*   (SPEC-Sec.5.1: DH1 = X25519(IK_sk_I, SPK_pk_R),                          *)
+(*    DH2 = X25519(EK_sk_I, IK_pk_R), DH3 = X25519(EK_sk_I, SPK_pk_R)).       *)
+(*   An active adversary impersonates honest Initiator using Responder's      *)
+(*   public prekey bundle without knowing IK_sk_I.                            *)
+(* Expected ProVerif 2.05 outcome:                                            *)
+(*   RESULT inj-event(RecvInitMsg(sid_v_1,pt)) ==>                            *)
+(*          inj-event(SendInitMsg(sid_v_1,pt)) is false.                      *)
+(* ========================================================================== *)
+
+type ver_t.
+type suite_t.
+type key_t.
+type scalar_t.
+type dh_pk_t.
+type kem_sk_t.
+type kem_pk_t.
+type kem_ct_t.
+type ss_t.
+type nonce_t.
+
+free net: channel.
+
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const LBL_INIT: bitstring.
+const LBL_CTX: bitstring.
+
+fun dh_pk(scalar_t): dh_pk_t.
+fun dh_shared(scalar_t, dh_pk_t): ss_t.
+equation forall a: scalar_t, b: scalar_t;
+  dh_shared(a, dh_pk(b)) = dh_shared(b, dh_pk(a)).
+
+fun kem_pk(kem_sk_t): kem_pk_t.
+fun kem_enc_ct(kem_pk_t, bitstring): kem_ct_t.
+fun kem_enc_ss(kem_pk_t, bitstring): ss_t.
+reduc forall sk: kem_sk_t, r: bitstring;
+  kem_decap(sk, kem_enc_ct(kem_pk(sk), r)) = kem_enc_ss(kem_pk(sk), r).
+
+(* v1.0 BUG: DualBraid-v1-Init uses ONLY ephemeral EK_I + KEMs (no IK_sk_I DH!) *)
+fun sid_v10(ver_t, suite_t, dh_pk_t, kem_ct_t, kem_ct_t): bitstring.
+fun init_mk_v10(bitstring, ver_t, suite_t, bitstring, ss_t, ss_t, ss_t): key_t.
+
+fun ctx_seal(bitstring, ver_t, suite_t, bitstring, key_t, nonce_t, bitstring): bitstring.
+reduc forall lbl: bitstring, v: ver_t, s: suite_t, sid_v: bitstring,
+             k: key_t, n: nonce_t, pt: bitstring;
+  ctx_open(lbl, v, s, sid_v, k, n, ctx_seal(lbl, v, s, sid_v, k, n, pt)) = pt.
+
+event SendInitMsg(bitstring, bitstring).
+event RecvInitMsg(bitstring, bitstring).
+
+(* Responder-side authentication query that FAILS under v1.0 (fixed by DEC-012 DH1/DH2/DH3) *)
+query sid_v: bitstring, pt: bitstring;
+  inj-event(RecvInitMsg(sid_v, pt)) ==> inj-event(SendInitMsg(sid_v, pt)).
+
+let InitiatorV10(spk_pk_r: dh_pk_t, pk_ml_r: kem_pk_t, pk_bk_r: kem_pk_t) =
+  new ek_sk_i: scalar_t;
+  let ek_pk_i = dh_pk(ek_sk_i) in
+  new r_ml: bitstring;
+  new r_bk: bitstring;
+  let ct_ml = kem_enc_ct(pk_ml_r, r_ml) in
+  let ss_ml = kem_enc_ss(pk_ml_r, r_ml) in
+  let ct_bk = kem_enc_ct(pk_bk_r, r_bk) in
+  let ss_bk = kem_enc_ss(pk_bk_r, r_bk) in
+  let dh_eph = dh_shared(ek_sk_i, spk_pk_r) in
+  let sid_v = sid_v10(VER_V1, SUITE_HQC256, ek_pk_i, ct_ml, ct_bk) in
+  let mk0 = init_mk_v10(LBL_INIT, VER_V1, SUITE_HQC256, sid_v, dh_eph, ss_ml, ss_bk) in
+  new n0: nonce_t;
+  new pt0: bitstring;
+  let rec0 = ctx_seal(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk0, n0, pt0) in
+  event SendInitMsg(sid_v, pt0);
+  out(net, (ek_pk_i, ct_ml, ct_bk, n0, rec0)).
+
+let ResponderV10(spk_sk_r: scalar_t, sk_ml_r: kem_sk_t, sk_bk_r: kem_sk_t) =
+  in(net, (ek_pk_i: dh_pk_t, ct_ml: kem_ct_t, ct_bk: kem_ct_t, n0: nonce_t, rec0: bitstring));
+  let ss_ml = kem_decap(sk_ml_r, ct_ml) in
+  let ss_bk = kem_decap(sk_bk_r, ct_bk) in
+  let dh_eph = dh_shared(spk_sk_r, ek_pk_i) in
+  let sid_v = sid_v10(VER_V1, SUITE_HQC256, ek_pk_i, ct_ml, ct_bk) in
+  let mk0 = init_mk_v10(LBL_INIT, VER_V1, SUITE_HQC256, sid_v, dh_eph, ss_ml, ss_bk) in
+  let pt0 = ctx_open(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk0, n0, rec0) in
+  event RecvInitMsg(sid_v, pt0).
+
+process
+  new spk_sk_r: scalar_t;
+  new sk_ml_r: kem_sk_t;
+  new sk_bk_r: kem_sk_t;
+  out(net, (dh_pk(spk_sk_r), kem_pk(sk_ml_r), kem_pk(sk_bk_r)));
+  (
+    InitiatorV10(dh_pk(spk_sk_r), kem_pk(sk_ml_r), kem_pk(sk_bk_r))
+  | ResponderV10(spk_sk_r, sk_ml_r, sk_bk_r)
+  )

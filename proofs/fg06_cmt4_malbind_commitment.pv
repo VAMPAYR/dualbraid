@@ -1,0 +1,321 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 (DEC-012) Formal Goal FG-06: CMT-4 & MAL-BIND Commitment    *)
+(* Spec clauses: SPEC-Sec.5.1, SPEC-Sec.5.2, SPEC-Sec.5.3, SPEC-Sec.6.2,      *)
+(*               SPEC-Sec.9.3                                                 *)
+(* Linked threats: TM-001, TM-002, TM-003, TM-004                             *)
+(* ========================================================================== *)
+
+set preciseActions = true.
+
+(* Types *)
+type ver_t.
+type suite_t.
+type key_t.
+type nonce_t.
+type tag_t.
+type seed_t.
+type kem_pk_t.
+type kem_dk_t.
+type kem_ct_t.
+type dh_pk_t.
+type ss_t.
+type slot_t.
+
+free net: channel.
+
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const SUITE_EFRODO1344: suite_t.
+const SLOT_HONEST: slot_t.
+const SLOT_SAL1: slot_t.
+const SLOT_SAL2: slot_t.
+
+(* All 13 Canonical SPEC-Sec.5.1 Domain Separation Labels (DEC-012) *)
+const LBL_TRANSCRIPT: bitstring. (* "DualBraid-v1-Transcript" *)
+const LBL_SID: bitstring.        (* "DualBraid-v1-SID" *)
+const LBL_SALT: bitstring.       (* "DualBraid-v1-Salt" *)
+const LBL_INIT: bitstring.       (* "DualBraid-v1-Init" *)
+const LBL_RK_F: bitstring.       (* "DualBraid-v1-RK-F" *)
+const LBL_RK_S: bitstring.       (* "DualBraid-v1-RK-S" *)
+const LBL_CF_STEP: bitstring.    (* "DualBraid-v1-CF-Step" *)
+const LBL_CF_USE: bitstring.     (* "DualBraid-v1-CF-Use" *)
+const LBL_CS_STEP: bitstring.    (* "DualBraid-v1-CS-Step" *)
+const LBL_CS_USE: bitstring.     (* "DualBraid-v1-CS-Use" *)
+const LBL_COMBINE: bitstring.    (* "DualBraid-v1-Combine" *)
+const LBL_CK: bitstring.         (* "DualBraid-v1-CK" *)
+const LBL_CTX: bitstring.        (* "DualBraid-v1-CTX" *)
+
+const CTX_TAG_BRAID_F: bitstring. (* u8(0x01) *)
+const CTX_TAG_BRAID_S: bitstring. (* u8(0x02) *)
+const BRAID_TAG_F: bitstring.     (* u8(0x01) *)
+const BRAID_TAG_S: bitstring.     (* u8(0x02) *)
+
+(* ========================================================================== *)
+(* Part A: Non-Committing Inner XChaCha20-Poly1305 + 256-Bit SHAKE256 CTX     *)
+(* Deterministic slot-tagged destructor modeling Invisible Salamander         *)
+(* multi-key ciphertext collisions (ePrint 2020/1456) on raw inner AEAD.      *)
+(* ========================================================================== *)
+
+fun xchacha_ct(key_t, nonce_t, bitstring, bitstring): bitstring.
+fun poly1305_tag(key_t, nonce_t, bitstring, bitstring): tag_t.
+fun xchacha_stream_dec(key_t, nonce_t, bitstring): bitstring.
+
+fun salamander_ct(key_t, nonce_t, bitstring,
+                  key_t, nonce_t, bitstring, bitstring): bitstring.
+fun salamander_poly(key_t, nonce_t, bitstring,
+                    key_t, nonce_t, bitstring, bitstring): tag_t.
+
+reduc
+  forall k: key_t, n: nonce_t, ad: bitstring, pt: bitstring;
+    xchacha_poly_open(SLOT_HONEST, k, n, ad,
+      xchacha_ct(k, n, ad, pt), poly1305_tag(k, n, ad, pt)) = pt;
+  forall k1: key_t, n1: nonce_t, ad1: bitstring,
+         k2: key_t, n2: nonce_t, ad2: bitstring, m: bitstring;
+    xchacha_poly_open(SLOT_SAL1, k1, n1, ad1,
+      salamander_ct(k1, n1, ad1, k2, n2, ad2, m),
+      salamander_poly(k1, n1, ad1, k2, n2, ad2, m)) =
+      xchacha_stream_dec(k1, n1, salamander_ct(k1, n1, ad1, k2, n2, ad2, m));
+  forall k1: key_t, n1: nonce_t, ad1: bitstring,
+         k2: key_t, n2: nonce_t, ad2: bitstring, m: bitstring;
+    xchacha_poly_open(SLOT_SAL2, k2, n2, ad2,
+      salamander_ct(k1, n1, ad1, k2, n2, ad2, m),
+      salamander_poly(k1, n1, ad1, k2, n2, ad2, m)) =
+      xchacha_stream_dec(k2, n2, salamander_ct(k1, n1, ad1, k2, n2, ad2, m)).
+
+(* Full 256-bit SHAKE256 CTX commitment (512-bit capacity, zero truncation) *)
+fun shake256_ctx(bitstring, ver_t, suite_t, bitstring, key_t, nonce_t, bitstring, tag_t): tag_t.
+
+(* ========================================================================== *)
+(* Part B: Seed-Only ML-KEM-1024 + Weakly-Binding Hqc* + Full-Transcript P4   *)
+(* ========================================================================== *)
+
+fun mlkem_pk_from_seed(seed_t): kem_pk_t.
+fun mlkem_dk_from_seed(seed_t): kem_dk_t [private].
+fun mlkem_enc_ct(kem_pk_t, bitstring): kem_ct_t.
+fun mlkem_enc_ss(kem_pk_t, bitstring): ss_t.
+reduc forall seed: seed_t, r: bitstring;
+  mlkem_decaps(mlkem_dk_from_seed(seed), mlkem_enc_ct(mlkem_pk_from_seed(seed), r))
+    = mlkem_enc_ss(mlkem_pk_from_seed(seed), r).
+
+(* Full-transcript length-prefixed SHAKE256 combiners (SPEC-Sec.5.1, 5.2, 5.3) *)
+fun shake256_salt(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring, nat, kem_pk_t): bitstring.
+fun shake256_tx_F(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat,
+                  kem_ct_t, kem_pk_t, dh_pk_t, dh_pk_t): bitstring.
+fun shake256_tx_S(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat,
+                  kem_ct_t, kem_pk_t): bitstring.
+
+fun shake256_init_rkF(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t): key_t.
+fun shake256_init_cf0(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t): key_t.
+fun shake256_init_rkS(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t): key_t.
+fun shake256_init_cs0(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, dh_pk_t, dh_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t,
+                      ss_t, kem_ct_t, kem_pk_t): key_t.
+
+fun shake256_rk_F(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring,
+                  ss_t, ss_t, bitstring): key_t.
+fun shake256_cf_root_F(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring,
+                       ss_t, ss_t, bitstring): key_t.
+fun shake256_rk_S(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring,
+                  ss_t, bitstring): key_t.
+fun shake256_cs_root_S(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring,
+                       ss_t, bitstring): key_t.
+
+fun shake256_cf_use(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cs_use(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_combine_cki2r(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t, key_t): key_t.
+
+(* Events *)
+event CtxValid(ver_t, suite_t, bitstring, key_t, nonce_t, bitstring, bitstring, tag_t, bitstring).
+event InitDerived(suite_t, bitstring, dh_pk_t, dh_pk_t, dh_pk_t, dh_pk_t,
+                  kem_pk_t, kem_ct_t, kem_pk_t, kem_ct_t, key_t, key_t, key_t).
+event BraidFDerived(suite_t, bitstring, nat, nat, kem_pk_t, kem_ct_t, dh_pk_t, dh_pk_t, key_t, key_t).
+event BraidSDerived(suite_t, bitstring, nat, nat, kem_pk_t, kem_ct_t, key_t, key_t).
+event CombineDerived(suite_t, bitstring, nat, nat, key_t, key_t, key_t).
+event MlKemSeedBound(seed_t, kem_pk_t, kem_ct_t, ss_t).
+
+(* ========================================================================== *)
+(* Security Queries (MUST evaluate to true)                                   *)
+(* ========================================================================== *)
+
+(* 1. CMT-4 full key, nonce, context, suite, sid, and plaintext commitment *)
+query v1: ver_t, v2: ver_t, s1: suite_t, s2: suite_t,
+      sid1: bitstring, sid2: bitstring,
+      mk1: key_t, mk2: key_t, n1: nonce_t, n2: nonce_t,
+      ad1: bitstring, ad2: bitstring, ct: bitstring, ctx_tag: tag_t,
+      pt1: bitstring, pt2: bitstring;
+  event(CtxValid(v1, s1, sid1, mk1, n1, ad1, ct, ctx_tag, pt1)) &&
+  event(CtxValid(v2, s2, sid2, mk2, n2, ad2, ct, ctx_tag, pt2))
+  ==> (v1 = v2 && s1 = s2 && sid1 = sid2 && mk1 = mk2 && n1 = n2 && ad1 = ad2 && pt1 = pt2).
+
+(* 2. Initial multi-KEM MAL-BIND-K-PK and MAL-BIND-K-CT across all active tuples *)
+query s1: suite_t, s2: suite_t, sid1: bitstring, sid2: bitstring,
+      iki1: dh_pk_t, iki2: dh_pk_t, ikr1: dh_pk_t, ikr2: dh_pk_t,
+      spkr1: dh_pk_t, spkr2: dh_pk_t, eki1: dh_pk_t, eki2: dh_pk_t,
+      pm1: kem_pk_t, pm2: kem_pk_t, cm1: kem_ct_t, cm2: kem_ct_t,
+      pb1: kem_pk_t, pb2: kem_pk_t, cb1: kem_ct_t, cb2: kem_ct_t,
+      rkf: key_t, rks1: key_t, rks2: key_t, ck1: key_t, ck2: key_t;
+  event(InitDerived(s1, sid1, iki1, ikr1, spkr1, eki1, pm1, cm1, pb1, cb1, rkf, rks1, ck1)) &&
+  event(InitDerived(s2, sid2, iki2, ikr2, spkr2, eki2, pm2, cm2, pb2, cb2, rkf, rks2, ck2))
+  ==> (s1 = s2 && sid1 = sid2 && iki1 = iki2 && ikr1 = ikr2 && spkr1 = spkr2 && eki1 = eki2 &&
+       pm1 = pm2 && cm1 = cm2 && pb1 = pb2 && cb1 = cb2).
+
+(* 3. Braid-F MAL-BIND transcript agreement (full ML-KEM + Generator-first X25519) *)
+query s1: suite_t, s2: suite_t, sid1: bitstring, sid2: bitstring,
+      ef1: nat, ef2: nat, wf1: nat, wf2: nat,
+      pm1: kem_pk_t, pm2: kem_pk_t, cm1: kem_ct_t, cm2: kem_ct_t,
+      pg1: dh_pk_t, pg2: dh_pk_t, pr1: dh_pk_t, pr2: dh_pk_t,
+      rk: key_t, cf1: key_t, cf2: key_t;
+  event(BraidFDerived(s1, sid1, ef1, wf1, pm1, cm1, pg1, pr1, rk, cf1)) &&
+  event(BraidFDerived(s2, sid2, ef2, wf2, pm2, cm2, pg2, pr2, rk, cf2))
+  ==> (s1 = s2 && sid1 = sid2 && ef1 = ef2 && wf1 = wf2 &&
+       pm1 = pm2 && cm1 = cm2 && pg1 = pg2 && pr1 = pr2 && cf1 = cf2).
+
+(* 4. Braid-S MAL-BIND transcript agreement (full Hqc*/eFrodoKEM pk + ct) *)
+query s1: suite_t, s2: suite_t, sid1: bitstring, sid2: bitstring,
+      es1: nat, es2: nat, ws1: nat, ws2: nat,
+      pb1: kem_pk_t, pb2: kem_pk_t, cb1: kem_ct_t, cb2: kem_ct_t,
+      rk: key_t, cs1: key_t, cs2: key_t;
+  event(BraidSDerived(s1, sid1, es1, ws1, pb1, cb1, rk, cs1)) &&
+  event(BraidSDerived(s2, sid2, es2, ws2, pb2, cb2, rk, cs2))
+  ==> (s1 = s2 && sid1 = sid2 && es1 = es2 && ws1 = ws2 &&
+       pb1 = pb2 && cb1 = cb2 && cs1 = cs2).
+
+(* 5. DualBraid-v1-Combine agreement on (suite, sid, e_F, e_S, MF, MS) *)
+query s1: suite_t, s2: suite_t, sid1: bitstring, sid2: bitstring,
+      ef1: nat, ef2: nat, es1: nat, es2: nat,
+      mf1: key_t, mf2: key_t, ms1: key_t, ms2: key_t, ck: key_t;
+  event(CombineDerived(s1, sid1, ef1, es1, mf1, ms1, ck)) &&
+  event(CombineDerived(s2, sid2, ef2, es2, mf2, ms2, ck))
+  ==> (s1 = s2 && sid1 = sid2 && ef1 = ef2 && es1 = es2 && mf1 = mf2 && ms1 = ms2).
+
+(* 6. Seed-only ML-KEM-1024 binding: equal decapsulated ss implies equal seed, pk & ct *)
+query sd1: seed_t, sd2: seed_t, pk1: kem_pk_t, pk2: kem_pk_t,
+      ct1: kem_ct_t, ct2: kem_ct_t, ss: ss_t;
+  event(MlKemSeedBound(sd1, pk1, ct1, ss)) &&
+  event(MlKemSeedBound(sd2, pk2, ct2, ss))
+  ==> (sd1 = sd2 && pk1 = pk2 && ct1 = ct2).
+
+(* ========================================================================== *)
+(* Positive Reachability Sanity Queries (MUST evaluate to false)              *)
+(* ========================================================================== *)
+
+query v: ver_t, s: suite_t, sid_v: bitstring, mk: key_t, n: nonce_t,
+      ad: bitstring, ct: bitstring, tg: tag_t, pt: bitstring;
+  event(CtxValid(v, s, sid_v, mk, n, ad, ct, tg, pt)).
+
+query s: suite_t, sid_v: bitstring, iki: dh_pk_t, ikr: dh_pk_t, spkr: dh_pk_t, eki: dh_pk_t,
+      pm: kem_pk_t, cm: kem_ct_t, pb: kem_pk_t, cb: kem_ct_t,
+      rkf: key_t, rks: key_t, ck: key_t;
+  event(InitDerived(s, sid_v, iki, ikr, spkr, eki, pm, cm, pb, cb, rkf, rks, ck)).
+
+query s: suite_t, sid_v: bitstring, ef: nat, wf: nat,
+      pm: kem_pk_t, cm: kem_ct_t, pg: dh_pk_t, pr: dh_pk_t, rk: key_t, cf: key_t;
+  event(BraidFDerived(s, sid_v, ef, wf, pm, cm, pg, pr, rk, cf)).
+
+query s: suite_t, sid_v: bitstring, es: nat, ws: nat,
+      pb: kem_pk_t, cb: kem_ct_t, rk: key_t, cs: key_t;
+  event(BraidSDerived(s, sid_v, es, ws, pb, cb, rk, cs)).
+
+query s: suite_t, sid_v: bitstring, ef: nat, es: nat, mf: key_t, ms: key_t, ck: key_t;
+  event(CombineDerived(s, sid_v, ef, es, mf, ms, ck)).
+
+query sd: seed_t, pk: kem_pk_t, ct: kem_ct_t, ss: ss_t;
+  event(MlKemSeedBound(sd, pk, ct, ss)).
+
+(* ========================================================================== *)
+(* Adversarial Oracles Modeling Active Malicious Inputs                       *)
+(* ========================================================================== *)
+
+let CtxVerifyOracle =
+  in(net, (sl: slot_t, v: ver_t, s: suite_t, sid_v: bitstring, mk: key_t, n: nonce_t,
+           ad: bitstring, ct: bitstring, poly_t: tag_t, ctx_t: tag_t));
+  let pt = xchacha_poly_open(sl, mk, n, ad, ct, poly_t) in
+  if ctx_t = shake256_ctx(LBL_CTX, v, s, sid_v, mk, n, ad, poly_t) then
+  event CtxValid(v, s, sid_v, mk, n, ad, ct, ctx_t, pt).
+
+let InitCombinerOracle =
+  in(net, (s: suite_t, sid_v: bitstring, tx_h: bitstring, salt: bitstring,
+           dh1: ss_t, iki: dh_pk_t, spkr: dh_pk_t,
+           dh2: ss_t, eki: dh_pk_t, ikr: dh_pk_t,
+           dh3: ss_t,
+           ss_m: ss_t, cm: kem_ct_t, pm: kem_pk_t,
+           ss_b: ss_t, cb: kem_ct_t, pb: kem_pk_t));
+  let rkf = shake256_init_rkF(LBL_INIT, VER_V1, s, sid_v, tx_h, salt,
+                              dh1, iki, spkr, dh2, eki, ikr, dh3, eki, spkr,
+                              ss_m, cm, pm, ss_b, cb, pb) in
+  let cf0 = shake256_init_cf0(LBL_INIT, VER_V1, s, sid_v, tx_h, salt,
+                              dh1, iki, spkr, dh2, eki, ikr, dh3, eki, spkr,
+                              ss_m, cm, pm, ss_b, cb, pb) in
+  let rks = shake256_init_rkS(LBL_INIT, VER_V1, s, sid_v, tx_h, salt,
+                              dh1, iki, spkr, dh2, eki, ikr, dh3, eki, spkr,
+                              ss_m, cm, pm, ss_b, cb, pb) in
+  let cs0 = shake256_init_cs0(LBL_INIT, VER_V1, s, sid_v, tx_h, salt,
+                              dh1, iki, spkr, dh2, eki, ikr, dh3, eki, spkr,
+                              ss_m, cm, pm, ss_b, cb, pb) in
+  let mf00 = shake256_cf_use(LBL_CF_USE, VER_V1, s, sid_v, 0, 0, cf0) in
+  let ms00 = shake256_cs_use(LBL_CS_USE, VER_V1, s, sid_v, 0, 0, cs0) in
+  let ck = shake256_combine_cki2r(LBL_COMBINE, VER_V1, s, sid_v, 0, 0, mf00, ms00) in
+  event InitDerived(s, sid_v, iki, ikr, spkr, eki, pm, cm, pb, cb, rkf, rks, ck);
+  out(net, (rkf, rks, ck)).
+
+let BraidFCombinerOracle =
+  in(net, (s: suite_t, sid_v: bitstring, salt0: bitstring, ef: nat, wf: nat,
+           rkf_old: key_t, ss_m: ss_t, ss_x: ss_t,
+           cm: kem_ct_t, pm: kem_pk_t, pg: dh_pk_t, pr: dh_pk_t));
+  let esalt = shake256_salt(LBL_SALT, VER_V1, s, sid_v, salt0, BRAID_TAG_F, wf, pm) in
+  let tx_f = shake256_tx_F(LBL_TRANSCRIPT, VER_V1, s, CTX_TAG_BRAID_F, sid_v, ef, wf, cm, pm, pg, pr) in
+  let rkf_new = shake256_rk_F(LBL_RK_F, VER_V1, s, sid_v, ef, rkf_old, esalt, ss_m, ss_x, tx_f) in
+  let cf_root = shake256_cf_root_F(LBL_RK_F, VER_V1, s, sid_v, ef, rkf_old, esalt, ss_m, ss_x, tx_f) in
+  event BraidFDerived(s, sid_v, ef, wf, pm, cm, pg, pr, rkf_new, cf_root);
+  out(net, (rkf_new, cf_root)).
+
+let BraidSCombinerOracle =
+  in(net, (s: suite_t, sid_v: bitstring, salt0: bitstring, es: nat, ws: nat,
+           rks_old: key_t, ss_b: ss_t, cb: kem_ct_t, pb: kem_pk_t));
+  let esalt = shake256_salt(LBL_SALT, VER_V1, s, sid_v, salt0, BRAID_TAG_S, ws, pb) in
+  let tx_s = shake256_tx_S(LBL_TRANSCRIPT, VER_V1, s, CTX_TAG_BRAID_S, sid_v, es, ws, cb, pb) in
+  let rks_new = shake256_rk_S(LBL_RK_S, VER_V1, s, sid_v, es, rks_old, esalt, ss_b, tx_s) in
+  let cs_root = shake256_cs_root_S(LBL_RK_S, VER_V1, s, sid_v, es, rks_old, esalt, ss_b, tx_s) in
+  event BraidSDerived(s, sid_v, es, ws, pb, cb, rks_new, cs_root);
+  out(net, (rks_new, cs_root)).
+
+let CombineOracle =
+  in(net, (s: suite_t, sid_v: bitstring, ef: nat, es: nat, mf: key_t, ms: key_t));
+  let ck = shake256_combine_cki2r(LBL_COMBINE, VER_V1, s, sid_v, ef, es, mf, ms) in
+  event CombineDerived(s, sid_v, ef, es, mf, ms, ck);
+  out(net, ck).
+
+let MlKemSeedOracle =
+  in(net, (sd: seed_t, ct: kem_ct_t));
+  let pk = mlkem_pk_from_seed(sd) in
+  let ss = mlkem_decaps(mlkem_dk_from_seed(sd), ct) in
+  event MlKemSeedBound(sd, pk, ct, ss);
+  out(net, ss).
+
+process
+  (
+    (!CtxVerifyOracle)
+  | (!InitCombinerOracle)
+  | (!BraidFCombinerOracle)
+  | (!BraidSCombinerOracle)
+  | (!CombineOracle)
+  | (!MlKemSeedOracle)
+  )

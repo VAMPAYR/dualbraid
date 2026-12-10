@@ -1,0 +1,9 @@
+# Preserve exact byte layouts for deterministic KAT vectors and cryptographic artifacts
+* text=auto eol=lf
+*.kat binary
+*.bin binary
+*.json text eol=lf
+*.md text eol=lf
+*.rs text eol=lf
+*.py text eol=lf
+*.pv text eol=lf

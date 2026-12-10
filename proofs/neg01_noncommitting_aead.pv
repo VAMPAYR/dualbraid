@@ -1,0 +1,52 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 Negative Control NEG-01: Raw AEAD Without 256-Bit CTX       *)
+(* Linked goal / threat: FG-06, TM-001 (SPEC-Sec.5.1, SPEC-Sec.5.3)           *)
+(* Vulnerability: Omitting DualBraid-v1-CTX allows a Salamander colliding     *)
+(*   XChaCha20-Poly1305 ciphertext to open under two distinct keys/plaintexts *)
+(* Expected ProVerif 2.05 outcome: RESULT ... is false (explicit attack!)     *)
+(* ========================================================================== *)
+
+type key_t.
+type nonce_t.
+type slot_t.
+
+free net: channel.
+
+const SLOT_HONEST: slot_t.
+const SLOT_SAL1: slot_t.
+const SLOT_SAL2: slot_t.
+
+fun xchacha_enc(key_t, nonce_t, bitstring): bitstring.
+fun salamander_ct(key_t, bitstring, key_t, bitstring, nonce_t): bitstring.
+fun raw_aead_tag(slot_t, key_t, nonce_t, bitstring, bitstring): bitstring.
+
+reduc
+  forall k: key_t, n: nonce_t, ad: bitstring, pt: bitstring;
+    raw_aead_open(SLOT_HONEST, k, n, ad, xchacha_enc(k, n, pt),
+      raw_aead_tag(SLOT_HONEST, k, n, ad, xchacha_enc(k, n, pt))) = pt;
+  forall k1: key_t, pt1: bitstring, k2: key_t, pt2: bitstring, n: nonce_t,
+         ad1: bitstring, ad2: bitstring;
+    raw_aead_open(SLOT_SAL1, k1, n, ad1, salamander_ct(k1, pt1, k2, pt2, n),
+      raw_aead_tag(SLOT_SAL1, k1, n, ad1, salamander_ct(k1, pt1, k2, pt2, n))) = pt1;
+  forall k1: key_t, pt1: bitstring, k2: key_t, pt2: bitstring, n: nonce_t,
+         ad1: bitstring, ad2: bitstring;
+    raw_aead_open(SLOT_SAL2, k2, n, ad2, salamander_ct(k1, pt1, k2, pt2, n),
+      raw_aead_tag(SLOT_SAL1, k1, n, ad1, salamander_ct(k1, pt1, k2, pt2, n))) = pt2.
+
+event RawAeadValid(key_t, nonce_t, bitstring, bitstring, bitstring, bitstring).
+
+(* Security claim that FAILS when DualBraid-v1-CTX is omitted *)
+query k1: key_t, k2: key_t, n: nonce_t, ad1: bitstring, ad2: bitstring,
+      ct: bitstring, tag: bitstring, pt1: bitstring, pt2: bitstring;
+  event(RawAeadValid(k1, n, ad1, ct, tag, pt1)) &&
+  event(RawAeadValid(k2, n, ad2, ct, tag, pt2))
+  ==> k1 = k2 && ad1 = ad2 && pt1 = pt2.
+
+let RawVerifier =
+  !
+  in(net, (sl: slot_t, k: key_t, n: nonce_t, ad: bitstring, ct: bitstring, tag: bitstring));
+  let pt = raw_aead_open(sl, k, n, ad, ct, tag) in
+  event RawAeadValid(k, n, ad, ct, tag, pt).
+
+process
+  RawVerifier

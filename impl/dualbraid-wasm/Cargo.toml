@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "dualbraid-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "DualBraid v1.1 zero-C zero-floating-point WebAssembly target and deterministic parity harness"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dualbraid-core = { path = "../dualbraid-core" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+hex = "0.4.3"
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+getrandom = { version = "=0.4.3", default-features = false }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"
+lto = true
+
+[profile.test]
+opt-level = 3

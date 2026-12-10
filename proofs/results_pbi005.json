@@ -1,0 +1,1182 @@
+{
+  "schema_version": "1.0",
+  "generated_utc": "2026-12-06T00:40:09Z",
+  "provenance": {
+    "docker_image": "dualbraid-proverif:2.05",
+    "docker_image_id": "sha256:164a148b1a81d6e6133d71f9ff41e1779008d3ae7741157e30415e6c0a61bf0a",
+    "docker_server_version": "29.5.3",
+    "proverif_version": "2.05",
+    "proverif_tarball_sha256": "4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4",
+    "proverif_banner": "Proverif 2.05. Cryptographic protocol verifier, by Bruno Blanchet, Vincent Cheval, and Marc Sylvestre"
+  },
+  "summary": {
+    "protocol_version": "DualBraid v1.1 (DEC-012)",
+    "pbi_id": "PBI-005",
+    "models_run": 15,
+    "formal_goal_models": 7,
+    "negative_control_models": 8,
+    "models_passed": 15,
+    "total_primary_queries": 80,
+    "total_true": 42,
+    "total_false": 38,
+    "total_cannot_be_proved": 0,
+    "total_elapsed_seconds": 174.034,
+    "all_passed": true
+  },
+  "file_digests_sha256": {
+    "proofs/Dockerfile": "cb3ba0b24e14447da7caa1849f1a01210ded5833567047d9dfd211c91998e268",
+    "proofs/fg01_dual_family_fs.pv": "383b4e13a106bf1714fcf2c0c7cd14b25556180221a4b34b342882687af81a91",
+    "proofs/fg02_pcs_braid_s_heals.pv": "8294e97527dc171f4a32140b451484c49d7b0ecea800316d5451a4443a33cb44",
+    "proofs/fg03_pcs_braid_f_heals.pv": "90db83d20c8f5adf86a74d6e206054abe531225e6e83883b968146e61bab11f7",
+    "proofs/fg04_cross_braid_noninterference.pv": "913c55c64a5a3458c46cca5740252df9125270f8afb496969a3fe96ad002a9e8",
+    "proofs/fg05_downgrade_suite_binding.pv": "93137dacef6f03bedec040d239e92c0fb49e283325f5558c27aeed1ce30c4e4d",
+    "proofs/fg06_cmt4_malbind_commitment.pv": "18e697c49f49f1244a9c0706d073404637913afc68bf081573e153f176c8cc96",
+    "proofs/fg07_signal2026_727_safety.pv": "d1d27d732bea8268c094157f29ff700ba1fa357da35e3acd92167959893681bd",
+    "proofs/neg01_noncommitting_aead.pv": "6d1d137da8853bf6e02ba337cb45a6a30f7685d330e9abb4406a00de55d027ca",
+    "proofs/neg02_hqc_missing_pk_binding.pv": "28c233a25248ba3f80187bbe5b3e593794d3099fb9856b288bfc794c0c2e2977",
+    "proofs/neg03_downgrade_missing_suite_binding.pv": "0541bb08d7baeba893e5065cbba03862ca98ae8a8d92aa7dcc21c5ee131fd097",
+    "proofs/neg04_weak_state_pending_persist.pv": "d74a8fac9c111a3f6b9f27a1741442c829cf5b7551efd7d0a1b2073feaa091a4",
+    "proofs/neg05_x25519_mangle_replay.pv": "d1e19425cc96232c4ffb28bcfb94db9c2fe2f4e2e5858a88ead6c16c9cce53da",
+    "proofs/neg06_none_key_kdf_ck.pv": "912a353424ae8f501a9c46ebb97d4f698e24584eed9018df74a867ce42150366",
+    "proofs/neg07_v10_raw_rk_intra_epoch_fs.pv": "5fa169d0aa10294ef01890e6ceebe812714f0181e80b7ffb0853fe2afb0abc99",
+    "proofs/neg08_v10_missing_initiator_auth.pv": "c9e6c691106ae4d46d73dd692ba6d66ce50784c900fb655f790ca80c971c3998",
+    "proofs/run_proverif.py": "9c365fdec675b65ab79c8a8a43a412650a60c22ad9e0214c9ac68e0cd9ef235a",
+    "proofs/test_proverif_suite.py": "41f2d167d8e78f43e83780da5100ee4e580ff5744df0b812ff70afc6f1eb4ab0",
+    "spec/SPEC_V1.md": "08ed467e2f53518268364490beaa769a28af1f38794a8c5d49859f067569b7b6"
+  },
+  "models": [
+    {
+      "model_id": "FG-01",
+      "title": "Dual-Family Forward Secrecy (Inter-Epoch and Intra-Epoch)",
+      "category": "formal_goal",
+      "file": "proofs/fg01_dual_family_fs.pv",
+      "sha256": "383b4e13a106bf1714fcf2c0c7cd14b25556180221a4b34b342882687af81a91",
+      "linked_threats": [
+        "TM-012",
+        "TM-018"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.4.1",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.6.1",
+        "SPEC-Sec.6.2",
+        "SPEC-Sec.7.1",
+        "SPEC-Sec.9.2",
+        "SPEC-Sec.9.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 1.515,
+      "primary_result_count": 13,
+      "expected_result_count": 13,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "inductive_lemma",
+          "label": "Sender CK_s(n) FS induction lemma",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT mess(state_chan_s[],ck_cell(sid_v_6,ef_4,es_4,cks_2,n)) && attacker(cks_2) ==> (event(CompromiseCKs(sid_v_6,ef_4,es_4,ns_c,ck_c)) && n \u2265 ns_c) || (event(CompromiseCKr(sid_v_6,ef_4,es_4,nr_c,ck_c)) && n \u2265 nr_c) is true."
+        },
+        {
+          "index": 2,
+          "role": "inductive_lemma",
+          "label": "Receiver CK_r(n) FS induction lemma",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT mess(state_chan_r[],ck_cell(sid_v_6,ef_4,es_4,ckr_3,n)) && attacker(ckr_3) ==> (event(CompromiseCKs(sid_v_6,ef_4,es_4,ns_c,ck_c)) && n \u2265 ns_c) || (event(CompromiseCKr(sid_v_6,ef_4,es_4,nr_c,ck_c)) && n \u2265 nr_c) is true."
+        },
+        {
+          "index": 3,
+          "role": "security_query",
+          "label": "MKSKIPPED_ins non-duplicate insertion soundness",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(MKSKIPPED_ins(sid_v_6,ef_4,es_4,n,mk_2,t1)) && event(MKSKIPPED_ins(sid_v_6,ef_4,es_4,n,mk_2,t2)) ==> t1 = t2 is true."
+        },
+        {
+          "index": 4,
+          "role": "security_query",
+          "label": "In-order vs skipped slot disjointness",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not (event(RecvInOrder(sid_v_6,ef_4,es_4,n,mk1,pt_3)) && event(MKSKIPPED_ins(sid_v_6,ef_4,es_4,n,mk2,tok_3))) is true."
+        },
+        {
+          "index": 5,
+          "role": "security_query",
+          "label": "Sender plaintext inter-epoch and intra-epoch FS",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(SentMsg(sid_v_6,ef_4,es_4,n,mk_2,pt_3)) && attacker(pt_3) ==> (event(CompromiseCKs(sid_v_6,ef_4,es_4,ns_c,ck_c)) && n \u2265 ns_c) || (event(CompromiseCKr(sid_v_6,ef_4,es_4,nr_c,ck_c)) && n \u2265 nr_c) || event(CompromiseMK(sid_v_6,ef_4,es_4,n,mk_2)) is true."
+        },
+        {
+          "index": 6,
+          "role": "security_query",
+          "label": "Sender message-key inter-epoch and intra-epoch FS",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(SentMsg(sid_v_6,ef_4,es_4,n,mk_2,pt_3)) && attacker(mk_2) ==> (event(CompromiseCKs(sid_v_6,ef_4,es_4,ns_c,ck_c)) && n \u2265 ns_c) || (event(CompromiseCKr(sid_v_6,ef_4,es_4,nr_c,ck_c)) && n \u2265 nr_c) || event(CompromiseMK(sid_v_6,ef_4,es_4,n,mk_2)) is true."
+        },
+        {
+          "index": 7,
+          "role": "security_query",
+          "label": "Receiver in-order plaintext FS",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(RecvInOrder(sid_v_6,ef_4,es_4,n,mk_2,pt_3)) && attacker(pt_3) ==> (event(CompromiseCKs(sid_v_6,ef_4,es_4,ns_c,ck_c)) && n \u2265 ns_c) || (event(CompromiseCKr(sid_v_6,ef_4,es_4,nr_c,ck_c)) && n \u2265 nr_c) is true."
+        },
+        {
+          "index": 8,
+          "role": "security_query",
+          "label": "Receiver skipped-message plaintext FS",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(RecvSkipped(sid_v_6,ef_4,es_4,n,mk_2,pt_3)) && attacker(pt_3) ==> (event(CompromiseCKs(sid_v_6,ef_4,es_4,ns_c,ck_c)) && n \u2265 ns_c) || (event(CompromiseCKr(sid_v_6,ef_4,es_4,nr_c,ck_c)) && n \u2265 nr_c) || event(CompromiseMK(sid_v_6,ef_4,es_4,n,mk_2)) is true."
+        },
+        {
+          "index": 9,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvInOrder(0,0,0)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvInOrder(sid_v_6,0,0,0,mk_2,pt_3)) is false."
+        },
+        {
+          "index": 10,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvInOrder(0,0,1)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvInOrder(sid_v_6,0,0,1,mk_2,pt_3)) is false."
+        },
+        {
+          "index": 11,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvSkipped(0,0,0)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvSkipped(sid_v_6,0,0,0,mk_2,pt_3)) is false."
+        },
+        {
+          "index": 12,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvInOrder(1,0,0)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvInOrder(sid_v_6,1,0,0,mk_2,pt_3)) is false."
+        },
+        {
+          "index": 13,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvInOrder(1,1,0)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvInOrder(sid_v_6,1,1,0,mk_2,pt_3)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "FG-02",
+      "title": "PCS under Braid-F Break (Braid-S Backup KEM Heals)",
+      "category": "formal_goal",
+      "file": "proofs/fg02_pcs_braid_s_heals.pv",
+      "sha256": "8294e97527dc171f4a32140b451484c49d7b0ecea800316d5451a4443a33cb44",
+      "linked_threats": [
+        "TM-003",
+        "TM-004",
+        "TM-009",
+        "TM-015"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.4.1",
+        "SPEC-Sec.4.2",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.6.2",
+        "SPEC-Sec.9.2",
+        "SPEC-Sec.9.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 1.391,
+      "primary_result_count": 8,
+      "expected_result_count": 8,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "inductive_lemma",
+          "label": "Generator Braid-S cell-linearity lemma",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(GenSCellStep(st,t1)) && event(GenSCellStep(st,t2)) ==> t1 = t2 is true."
+        },
+        {
+          "index": 2,
+          "role": "inductive_lemma",
+          "label": "Responder Braid-S cell-linearity lemma",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(RespSCellStep(st,t1)) && event(RespSCellStep(st,t2)) ==> t1 = t2 is true."
+        },
+        {
+          "index": 3,
+          "role": "security_query",
+          "label": "Healed Braid-S plaintext secrecy and post-heal intra-epoch FS",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not attacker(pt_healed_S_m0[]) is true."
+        },
+        {
+          "index": 4,
+          "role": "security_query",
+          "label": "Healed Braid-S message secrecy under adversarial Braid-F",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(SendHealedS(sid_v_3,es,ef_adv_2,mf_adv_2,n,pt_1)) && attacker(pt_1) ==> event(CompromiseSeedS(sid_v_3,es)) is true."
+        },
+        {
+          "index": 5,
+          "role": "security_query",
+          "label": "Healed Braid-S injective agreement under adversarial Braid-F",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(RecvHealedS(sid_v_3,es,ef_adv_2,mf_adv_2,n,pt_1)) ==> inj-event(SendHealedS(sid_v_3,es,ef_adv_2,mf_adv_2,n,pt_1)) is true."
+        },
+        {
+          "index": 6,
+          "role": "reachability_sanity",
+          "label": "Reachable PreHealCompromised",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(PreHealCompromised(sid_v_3,rk,cs)) is false."
+        },
+        {
+          "index": 7,
+          "role": "reachability_sanity",
+          "label": "Reachable BraidSHealed",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(BraidSHealed(sid_v_3,es,pk,ct)) is false."
+        },
+        {
+          "index": 8,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvHealedS",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvHealedS(sid_v_3,es,ef_adv_2,mf_adv_2,n,pt_1)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "FG-03",
+      "title": "PCS under Braid-S Break (Braid-F ML-KEM + X25519 Heals)",
+      "category": "formal_goal",
+      "file": "proofs/fg03_pcs_braid_f_heals.pv",
+      "sha256": "90db83d20c8f5adf86a74d6e206054abe531225e6e83883b968146e61bab11f7",
+      "linked_threats": [
+        "TM-008",
+        "TM-009",
+        "TM-015"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.4.1",
+        "SPEC-Sec.4.2",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.6.2",
+        "SPEC-Sec.9.2",
+        "SPEC-Sec.9.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 2.024,
+      "primary_result_count": 8,
+      "expected_result_count": 8,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "inductive_lemma",
+          "label": "Generator Braid-F cell-linearity lemma",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(GenFCellStep(st,t1)) && event(GenFCellStep(st,t2)) ==> t1 = t2 is true."
+        },
+        {
+          "index": 2,
+          "role": "inductive_lemma",
+          "label": "Responder Braid-F cell-linearity lemma",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(RespFCellStep(st,t1)) && event(RespFCellStep(st,t2)) ==> t1 = t2 is true."
+        },
+        {
+          "index": 3,
+          "role": "security_query",
+          "label": "Healed Braid-F plaintext secrecy and post-heal intra-epoch FS",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not attacker(pt_healed_F_m0[]) is true."
+        },
+        {
+          "index": 4,
+          "role": "security_query",
+          "label": "Healed Braid-F message secrecy under adversarial Braid-S",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(SendHealedF(sid_v_3,ef,es_adv_2,ms_adv_2,n,pt_1)) && attacker(pt_1) ==> event(CompromiseSeedF(sid_v_3,ef)) is true."
+        },
+        {
+          "index": 5,
+          "role": "security_query",
+          "label": "Healed Braid-F injective agreement under adversarial Braid-S",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(RecvHealedF(sid_v_3,ef,es_adv_2,ms_adv_2,n,pt_1)) ==> inj-event(SendHealedF(sid_v_3,ef,es_adv_2,ms_adv_2,n,pt_1)) is true."
+        },
+        {
+          "index": 6,
+          "role": "reachability_sanity",
+          "label": "Reachable PreHealCompromisedF",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(PreHealCompromisedF(sid_v_3,rk,cf)) is false."
+        },
+        {
+          "index": 7,
+          "role": "reachability_sanity",
+          "label": "Reachable BraidFHealed",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(BraidFHealed(sid_v_3,ef,pk,ct,pg,pr)) is false."
+        },
+        {
+          "index": 8,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvHealedF",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvHealedF(sid_v_3,ef,es_adv_2,ms_adv_2,n,pt_1)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "FG-04",
+      "title": "Cross-Braid Non-Interference and Concurrent Commutativity",
+      "category": "formal_goal",
+      "file": "proofs/fg04_cross_braid_noninterference.pv",
+      "sha256": "913c55c64a5a3458c46cca5740252df9125270f8afb496969a3fe96ad002a9e8",
+      "linked_threats": [
+        "TM-008",
+        "TM-015",
+        "TM-016"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.4.1",
+        "SPEC-Sec.4.2",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.9.2",
+        "SPEC-Sec.9.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 1.249,
+      "primary_result_count": 12,
+      "expected_result_count": 12,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "security_query",
+          "label": "Braid-F secrecy under poisoned Braid-S flush and resync",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not attacker(pt_under_poison_S[]) is true."
+        },
+        {
+          "index": 2,
+          "role": "security_query",
+          "label": "Braid-F injective agreement under poisoned Braid-S",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(RecvUnderPoisonS(sid_v_3,wf,pt)) ==> inj-event(SendUnderPoisonS(sid_v_3,wf,pt)) is true."
+        },
+        {
+          "index": 3,
+          "role": "security_query",
+          "label": "Braid-S secrecy under poisoned Braid-F flush and resync",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not attacker(pt_under_poison_F[]) is true."
+        },
+        {
+          "index": 4,
+          "role": "security_query",
+          "label": "Braid-S injective agreement under poisoned Braid-F",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(RecvUnderPoisonF(sid_v_3,ws,pt)) ==> inj-event(SendUnderPoisonF(sid_v_3,ws,pt)) is true."
+        },
+        {
+          "index": 5,
+          "role": "security_query",
+          "label": "Concurrent commutativity T_S(T_F) = T_F(T_S) keys and live CF/CS state",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(ConvergedTFTS(sid_v_3,ckA,hkA,rkfA,cfA,rksA,csA)) && event(ConvergedTSTF(sid_v_3,ckB,hkB,rkfB,cfB,rksB,csB)) ==> ckA = ckB && hkA = hkB && rkfA = rkfB && cfA = cfB && rksA = rksB && csA = csB is true."
+        },
+        {
+          "index": 6,
+          "role": "security_query",
+          "label": "Post-convergence plaintext secrecy",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not attacker(pt_post_converge[]) is true."
+        },
+        {
+          "index": 7,
+          "role": "security_query",
+          "label": "Post-convergence injective agreement",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(RecvPostConverge(sid_v_3,pt)) ==> inj-event(SendPostConverge(sid_v_3,pt)) is true."
+        },
+        {
+          "index": 8,
+          "role": "reachability_sanity",
+          "label": "Reachable PoisonedBraidSFlushedAndResynced",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(PoisonedBraidSFlushedAndResynced(sid_v_3,ws)) is false."
+        },
+        {
+          "index": 9,
+          "role": "reachability_sanity",
+          "label": "Reachable PoisonedBraidFFlushedAndResynced",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(PoisonedBraidFFlushedAndResynced(sid_v_3,wf)) is false."
+        },
+        {
+          "index": 10,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvUnderPoisonS",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvUnderPoisonS(sid_v_3,wf,pt)) is false."
+        },
+        {
+          "index": 11,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvUnderPoisonF",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvUnderPoisonF(sid_v_3,ws,pt)) is false."
+        },
+        {
+          "index": 12,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvPostConverge",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvPostConverge(sid_v_3,pt)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "FG-05",
+      "title": "Downgrade Resistance and Mandatory Suite/Budget Binding",
+      "category": "formal_goal",
+      "file": "proofs/fg05_downgrade_suite_binding.pv",
+      "sha256": "93137dacef6f03bedec040d239e92c0fb49e283325f5558c27aeed1ce30c4e4d",
+      "linked_threats": [
+        "TM-010"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.2.1",
+        "SPEC-Sec.2.2",
+        "SPEC-Sec.2.3",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.6.2",
+        "SPEC-Sec.7.1",
+        "SPEC-Sec.7.2",
+        "SPEC-Sec.9.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 172.78,
+      "primary_result_count": 6,
+      "expected_result_count": 6,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "security_query",
+          "label": "Responder-side injective downgrade-resilient mutual agreement",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(ConfirmedSessionResp(s,v,b,iki,ikr,spkr,off,sel,sid_v)) ==> inj-event(InitStarted(s,v,b,iki,ikr,spkr,off,sel,sid_v)) is true."
+        },
+        {
+          "index": 2,
+          "role": "security_query",
+          "label": "Initiator-side injective downgrade-resilient mutual agreement",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(ConfirmedSessionInit(s,v,b,iki,ikr,spkr,off,sel,sid_v)) ==> inj-event(RespAccepted(s,v,b,iki,ikr,spkr,off,sel,sid_v)) is true."
+        },
+        {
+          "index": 3,
+          "role": "security_query",
+          "label": "Forbidden suite and FIXED_PAD=0 unconfirmability",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not event(ConfirmedForbiddenSuite(s,v,b,off,sid_v)) is true."
+        },
+        {
+          "index": 4,
+          "role": "reachability_sanity",
+          "label": "Reachable ConfirmedSessionResp(0x0101 HQC-256)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(ConfirmedSessionResp(SUITE_HQC256,VER_V1,b,iki,ikr,spkr,off,sel,sid_v)) is false."
+        },
+        {
+          "index": 5,
+          "role": "reachability_sanity",
+          "label": "Reachable ConfirmedSessionResp(0x0102 eFrodoKEM-1344)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(ConfirmedSessionResp(SUITE_EFRODO1344,VER_V1,b,iki,ikr,spkr,off,sel,sid_v)) is false."
+        },
+        {
+          "index": 6,
+          "role": "reachability_sanity",
+          "label": "Reachable ConfirmedSessionInit",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(ConfirmedSessionInit(s,v,b,iki,ikr,spkr,off,sel,sid_v)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "FG-06",
+      "title": "CMT-4 Context Commitment and MAL-BIND-K-PK Combiner Binding",
+      "category": "formal_goal",
+      "file": "proofs/fg06_cmt4_malbind_commitment.pv",
+      "sha256": "18e697c49f49f1244a9c0706d073404637913afc68bf081573e153f176c8cc96",
+      "linked_threats": [
+        "TM-001",
+        "TM-002",
+        "TM-003",
+        "TM-004"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.5.3",
+        "SPEC-Sec.6.1",
+        "SPEC-Sec.6.2",
+        "SPEC-Sec.9.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.786,
+      "primary_result_count": 12,
+      "expected_result_count": 12,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "security_query",
+          "label": "256-bit CTX CMT-4 commitment under Salamander AEAD model",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(CtxValid(v1,s1,sid1,mk1,n1,ad1,ct_2,ctx_tag,pt1)) && event(CtxValid(v2,s2,sid2,mk2,n2,ad2,ct_2,ctx_tag,pt2)) ==> v1 = v2 && s1 = s2 && sid1 = sid2 && mk1 = mk2 && n1 = n2 && ad1 = ad2 && pt1 = pt2 is true."
+        },
+        {
+          "index": 2,
+          "role": "security_query",
+          "label": "DualBraid-v1-Init full-transcript key/ct/pk binding",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(InitDerived(s1,sid1,iki1,ikr1,spkr1,eki1,pm1,cm1,pb1,cb1,rkf_1,rks1,ck1)) && event(InitDerived(s2,sid2,iki2,ikr2,spkr2,eki2,pm2,cm2,pb2,cb2,rkf_1,rks2,ck2)) ==> s1 = s2 && sid1 = sid2 && iki1 = iki2 && ikr1 = ikr2 && spkr1 = spkr2 && eki1 = eki2 && pm1 = pm2 && cm1 = cm2 && pb1 = pb2 && cb1 = cb2 is true."
+        },
+        {
+          "index": 3,
+          "role": "security_query",
+          "label": "DualBraid-v1-RK-F MAL-BIND-K-PK and DH binding",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(BraidFDerived(s1,sid1,ef1,wf1,pm1,cm1,pg1,pr1,rk,cf1)) && event(BraidFDerived(s2,sid2,ef2,wf2,pm2,cm2,pg2,pr2,rk,cf2)) ==> s1 = s2 && sid1 = sid2 && ef1 = ef2 && wf1 = wf2 && pm1 = pm2 && cm1 = cm2 && pg1 = pg2 && pr1 = pr2 && cf1 = cf2 is true."
+        },
+        {
+          "index": 4,
+          "role": "security_query",
+          "label": "DualBraid-v1-RK-S Leak-Bind-K-PK HQC binding",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(BraidSDerived(s1,sid1,es1,ws1,pb1,cb1,rk,cs1)) && event(BraidSDerived(s2,sid2,es2,ws2,pb2,cb2,rk,cs2)) ==> s1 = s2 && sid1 = sid2 && es1 = es2 && ws1 = ws2 && pb1 = pb2 && cb1 = cb2 && cs1 = cs2 is true."
+        },
+        {
+          "index": 5,
+          "role": "security_query",
+          "label": "DualBraid-v1-Combine subkey and coordinate binding",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(CombineDerived(s1,sid1,ef1,es1,mf1,ms1,ck_2)) && event(CombineDerived(s2,sid2,ef2,es2,mf2,ms2,ck_2)) ==> s1 = s2 && sid1 = sid2 && ef1 = ef2 && es1 = es2 && mf1 = mf2 && ms1 = ms2 is true."
+        },
+        {
+          "index": 6,
+          "role": "security_query",
+          "label": "ML-KEM-1024 seed-only d||z binding uniqueness",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(MlKemSeedBound(sd1,pk1,ct1,ss_1)) && event(MlKemSeedBound(sd2,pk2,ct2,ss_1)) ==> sd1 = sd2 && pk1 = pk2 && ct1 = ct2 is true."
+        },
+        {
+          "index": 7,
+          "role": "reachability_sanity",
+          "label": "Reachable CtxValid",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(CtxValid(v_1,s_5,sid_v_5,mk_1,n_1,ad_1,ct_2,tg,pt_1)) is false."
+        },
+        {
+          "index": 8,
+          "role": "reachability_sanity",
+          "label": "Reachable InitDerived",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(InitDerived(s_5,sid_v_5,iki_1,ikr_1,spkr_1,eki_1,pm_2,cm_2,pb_2,cb_2,rkf_1,rks_1,ck_2)) is false."
+        },
+        {
+          "index": 9,
+          "role": "reachability_sanity",
+          "label": "Reachable BraidFDerived",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(BraidFDerived(s_5,sid_v_5,ef_2,wf_1,pm_2,cm_2,pg_1,pr_1,rk,cf)) is false."
+        },
+        {
+          "index": 10,
+          "role": "reachability_sanity",
+          "label": "Reachable BraidSDerived",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(BraidSDerived(s_5,sid_v_5,es_2,ws_1,pb_2,cb_2,rk,cs)) is false."
+        },
+        {
+          "index": 11,
+          "role": "reachability_sanity",
+          "label": "Reachable CombineDerived",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(CombineDerived(s_5,sid_v_5,ef_2,es_2,mf_1,ms_1,ck_2)) is false."
+        },
+        {
+          "index": 12,
+          "role": "reachability_sanity",
+          "label": "Reachable MlKemSeedBound",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(MlKemSeedBound(sd_1,pk_1,ct_2,ss_1)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "FG-07",
+      "title": "Signal 2026/727 Structural State-Machine Safety",
+      "category": "formal_goal",
+      "file": "proofs/fg07_signal2026_727_safety.pv",
+      "sha256": "d1d27d732bea8268c094157f29ff700ba1fa357da35e3acd92167959893681bd",
+      "linked_threats": [
+        "TM-012",
+        "TM-013",
+        "TM-014"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.4.1",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.7.1",
+        "SPEC-Sec.7.2",
+        "SPEC-Sec.7.3",
+        "SPEC-Sec.9.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 25.435,
+      "primary_result_count": 11,
+      "expected_result_count": 11,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "security_query",
+          "label": "Weak-state SPK_sk_R secrecy under unconfirmed abort",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not attacker(spk_sk_r[]) is true."
+        },
+        {
+          "index": 2,
+          "role": "security_query",
+          "label": "Every PersistedSession implies prior SessionConfirmedKey",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(PersistedSession(sid_v_1,rkf,cf,rks,cs,ck)) ==> event(SessionConfirmedKey(ek,sid_v_1,rkf,rks)) is true."
+        },
+        {
+          "index": 3,
+          "role": "security_query",
+          "label": "Every PersistedSession implies prior verified RecvInitMsg",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(PersistedSession(sid_v_1,rkf,cf,rks,cs,ck)) ==> event(RecvInitMsg(sid_v_1,pt)) is true."
+        },
+        {
+          "index": 4,
+          "role": "security_query",
+          "label": "Initial message secrecy",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not attacker(init_msg_secret[]) is true."
+        },
+        {
+          "index": 5,
+          "role": "security_query",
+          "label": "Torsion-mangled X25519 key rejected before session confirm",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not event(ConfirmedMangledKey(pk)) is true."
+        },
+        {
+          "index": 6,
+          "role": "security_query",
+          "label": "No duplicate confirmed session sharing (RK_F, RK_S)",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT event(SessionConfirmedKey(ek1,sid1,rkf,rks)) && event(SessionConfirmedKey(ek2,sid2,rkf,rks)) ==> ek1 = ek2 && sid1 = sid2 is true."
+        },
+        {
+          "index": 7,
+          "role": "security_query",
+          "label": "KDF_CK never invoked on NONE_CK sentinel",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT not event(InvokedKdfCkOnNone(ck)) is true."
+        },
+        {
+          "index": 8,
+          "role": "security_query",
+          "label": "Initial message injective authentication (DEC-012 mutual DH)",
+          "expected": "true",
+          "actual": "true",
+          "matched": true,
+          "result_line": "RESULT inj-event(RecvInitMsg(sid_v_1,pt)) ==> inj-event(SendInitMsg(sid_v_1,pt)) is true."
+        },
+        {
+          "index": 9,
+          "role": "reachability_sanity",
+          "label": "Reachable RecvInitMsg",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(RecvInitMsg(sid_v_1,pt)) is false."
+        },
+        {
+          "index": 10,
+          "role": "reachability_sanity",
+          "label": "Reachable PendingDiscarded",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(PendingDiscarded(sid_v_1)) is false."
+        },
+        {
+          "index": 11,
+          "role": "reachability_sanity",
+          "label": "Reachable PersistedSession",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(PersistedSession(sid_v_1,rkf,cf,rks,cs,ck)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-01",
+      "title": "Negative Control: Raw XChaCha20-Poly1305 Without 256-Bit CTX",
+      "category": "negative_control",
+      "file": "proofs/neg01_noncommitting_aead.pv",
+      "sha256": "6d1d137da8853bf6e02ba337cb45a6a30f7685d330e9abb4406a00de55d027ca",
+      "linked_threats": [
+        "TM-001"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.3",
+        "SPEC-Sec.6.2"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.614,
+      "primary_result_count": 1,
+      "expected_result_count": 1,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "Salamander multi-key opening breaks raw AEAD commitment",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT event(RawAeadValid(k1,n_1,ad1,ct_1,tag_1,pt1)) && event(RawAeadValid(k2,n_1,ad2,ct_1,tag_1,pt2)) ==> k1 = k2 && ad1 = ad2 && pt1 = pt2 is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-02",
+      "title": "Negative Control: HQC Combiner Omitting pk_backup Binding",
+      "category": "negative_control",
+      "file": "proofs/neg02_hqc_missing_pk_binding.pv",
+      "sha256": "28c233a25248ba3f80187bbe5b3e593794d3099fb9856b288bfc794c0c2e2977",
+      "linked_threats": [
+        "TM-004"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.5.2",
+        "SPEC-Sec.5.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.667,
+      "primary_result_count": 1,
+      "expected_result_count": 1,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "MAL-BIND-K-PK breaks Braid-S public-key binding",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT event(BraidSDerivedNoPK(sid_v_1,pk1,ct,rk)) && event(BraidSDerivedNoPK(sid_v_1,pk2,ct,rk)) ==> pk1 = pk2 is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-03",
+      "title": "Negative Control: Handshake Omitting suite_id and Budget B Binding",
+      "category": "negative_control",
+      "file": "proofs/neg03_downgrade_missing_suite_binding.pv",
+      "sha256": "0541bb08d7baeba893e5065cbba03862ca98ae8a8d92aa7dcc21c5ee131fd097",
+      "linked_threats": [
+        "TM-010"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.2.1",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.7.1"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.66,
+      "primary_result_count": 1,
+      "expected_result_count": 1,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "MITM silently downgrades suite_id and budget B",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT event(RespAcceptedSuite(s2,b2,sid_v_2)) && event(InitOfferedSuite(s1,b1,sid_v_2)) ==> s1 = s2 && b1 = b2 is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-04",
+      "title": "Negative Control: Persisting Unconfirmed PendingSession (Weak States)",
+      "category": "negative_control",
+      "file": "proofs/neg04_weak_state_pending_persist.pv",
+      "sha256": "d74a8fac9c111a3f6b9f27a1741442c829cf5b7551efd7d0a1b2073feaa091a4",
+      "linked_threats": [
+        "TM-012"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.7.1"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.733,
+      "primary_result_count": 2,
+      "expected_result_count": 2,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "Persisted pending fallback compromises SPK_sk_R",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not attacker(spk_sk_r[]) is false."
+        },
+        {
+          "index": 2,
+          "role": "negative_attack",
+          "label": "Unconfirmed PendingSession reaches durable storage",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(PersistedUnconfirmed(sid_v_2)) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-05",
+      "title": "Negative Control: X25519 Small-Subgroup Mangle Replay (No Validator)",
+      "category": "negative_control",
+      "file": "proofs/neg05_x25519_mangle_replay.pv",
+      "sha256": "d1e19425cc96232c4ffb28bcfb94db9c2fe2f4e2e5858a88ead6c16c9cce53da",
+      "linked_threats": [
+        "TM-013"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.7.2"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.759,
+      "primary_result_count": 1,
+      "expected_result_count": 1,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "Mangled EK_I bypasses dedup and duplicates (RK_F, RK_S)",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT event(SessionConfirmedKey(ek1,sid1,rkf_1,rks_1)) && event(SessionConfirmedKey(ek2,sid2,rkf_1,rks_1)) ==> ek1 = ek2 && sid1 = sid2 is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-06",
+      "title": "Negative Control: KDF_CK Invoked on Public NONE_CK Sentinel",
+      "category": "negative_control",
+      "file": "proofs/neg06_none_key_kdf_ck.pv",
+      "sha256": "912a353424ae8f501a9c46ebb97d4f698e24584eed9018df74a867ce42150366",
+      "linked_threats": [
+        "TM-014"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.4.1",
+        "SPEC-Sec.7.3"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.582,
+      "primary_result_count": 2,
+      "expected_result_count": 2,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "KDF_CK executes on NONE_CK sentinel",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not event(InvokedKdfCkOnNone(ck_1)) is false."
+        },
+        {
+          "index": 2,
+          "role": "negative_attack",
+          "label": "Attacker decrypts message encrypted under NONE_CK",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not attacker(msg_under_none_ck[]) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-07",
+      "title": "DualBraid v1.0 Regression Control: Raw (RK_F, RK_S) Intra-Epoch FS Break",
+      "category": "negative_control",
+      "file": "proofs/neg07_v10_raw_rk_intra_epoch_fs.pv",
+      "sha256": "5fa169d0aa10294ef01890e6ceebe812714f0181e80b7ffb0853fe2afb0abc99",
+      "linked_threats": [
+        "TM-012",
+        "TM-018"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.4.1",
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.5.2"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.615,
+      "primary_result_count": 1,
+      "expected_result_count": 1,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "v1.0 CompromiseRK recomputes CK_0 and decrypts prior msg 0",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT not attacker(pt_epoch_1_0_msg0[]) is false."
+        }
+      ],
+      "passed": true
+    },
+    {
+      "model_id": "NEG-08",
+      "title": "DualBraid v1.0 Regression Control: Missing Initiator Identity Auth",
+      "category": "negative_control",
+      "file": "proofs/neg08_v10_missing_initiator_auth.pv",
+      "sha256": "c9e6c691106ae4d46d73dd692ba6d66ce50784c900fb655f790ca80c971c3998",
+      "linked_threats": [
+        "TM-010"
+      ],
+      "linked_spec_sections": [
+        "SPEC-Sec.5.1",
+        "SPEC-Sec.7.1"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.571,
+      "primary_result_count": 1,
+      "expected_result_count": 1,
+      "cannot_be_proved_count": 0,
+      "error_lines": [],
+      "secondary_result_lines": [
+        "RESULT (even event(RecvInitMsg(sid_v_2,pt)) ==> event(SendInitMsg(sid_v_2,pt)) is false.)"
+      ],
+      "queries": [
+        {
+          "index": 1,
+          "role": "negative_attack",
+          "label": "v1.0 active adversary impersonates Initiator to Responder",
+          "expected": "false",
+          "actual": "false",
+          "matched": true,
+          "result_line": "RESULT inj-event(RecvInitMsg(sid_v_2,pt)) ==> inj-event(SendInitMsg(sid_v_2,pt)) is false."
+        }
+      ],
+      "passed": true
+    }
+  ]
+}

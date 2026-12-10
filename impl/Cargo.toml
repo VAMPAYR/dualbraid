@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["dualbraid-core", "dualbraid-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"
+
+[profile.test]
+opt-level = 3

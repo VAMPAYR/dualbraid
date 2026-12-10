@@ -1,0 +1,86 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 Negative Control NEG-05: X25519 Mangle Replay (No Torsion)  *)
+(* Linked goal / threat: FG-07, TM-013 (SPEC-Sec.7.2, ePrint 2026/727 Sec 3.2.2) *)
+(* Vulnerability: Omitting validate_x25519 lets mangle(ek_pk_i, t) bypass     *)
+(*   wire-level deduplication while deriving identical dh_core / RK keys      *)
+(* Expected ProVerif 2.05 outcome: RESULT ... is false (explicit attack!)     *)
+(* ========================================================================== *)
+
+type scalar_t.
+type dh_pk_t.
+type ss_t.
+type key_t.
+type nonce_t.
+
+free net: channel.
+const LBL_INIT: bitstring.
+const LBL_CTX: bitstring.
+
+fun dh_pk(scalar_t): dh_pk_t.
+fun mangle(dh_pk_t, bitstring): dh_pk_t.
+fun dh_core(scalar_t, dh_pk_t): ss_t.
+equation forall a: scalar_t, b: scalar_t;
+  dh_core(a, dh_pk(b)) = dh_core(b, dh_pk(a)).
+
+(* ePrint 2026/727 Section 3.2.2 torsion-equivalent raw X25519 destructor *)
+reduc
+  forall a: scalar_t, b: scalar_t;
+    dh_raw(a, dh_pk(b)) = dh_core(a, dh_pk(b));
+  forall a: scalar_t, b: scalar_t, t: bitstring;
+    dh_raw(a, mangle(dh_pk(b), t)) = dh_core(a, dh_pk(b)).
+
+fun init_rkf(bitstring, ss_t, ss_t): key_t.
+fun init_rks(bitstring, ss_t, ss_t): key_t.
+fun init_mk(bitstring, ss_t, ss_t): key_t.
+
+fun ctx_seal(bitstring, key_t, nonce_t, bitstring): bitstring.
+reduc forall lbl: bitstring, k: key_t, n: nonce_t, pt: bitstring;
+  ctx_open(lbl, k, n, ctx_seal(lbl, k, n, pt)) = pt.
+
+event RespSeenWireEK(dh_pk_t, bitstring).
+event SessionConfirmedKey(dh_pk_t, bitstring, key_t, key_t).
+
+(* Responder deduplicates strictly on raw wire ek_pk_i (bypassed by mangle!) *)
+restriction ek: dh_pk_t, t1: bitstring, t2: bitstring;
+  event(RespSeenWireEK(ek, t1)) && event(RespSeenWireEK(ek, t2)) ==> t1 = t2.
+
+(* Key uniqueness claim that FAILS when validate_x25519 is omitted *)
+query ek1: dh_pk_t, ek2: dh_pk_t, sid1: bitstring, sid2: bitstring, rkf: key_t, rks: key_t;
+  event(SessionConfirmedKey(ek1, sid1, rkf, rks)) &&
+  event(SessionConfirmedKey(ek2, sid2, rkf, rks))
+  ==> ek1 = ek2 && sid1 = sid2.
+
+let HonestInitiator(ik_sk_i: scalar_t, spk_pk_r: dh_pk_t) =
+  new ek_sk_i: scalar_t;
+  let ek_pk_i = dh_pk(ek_sk_i) in
+  let dh1 = dh_raw(ik_sk_i, spk_pk_r) in
+  let dh2 = dh_raw(ek_sk_i, spk_pk_r) in
+  let mk = init_mk(LBL_INIT, dh1, dh2) in
+  new n0: nonce_t;
+  new pt0: bitstring;
+  let rec = ctx_seal(LBL_CTX, mk, n0, pt0) in
+  out(net, (dh_pk(ik_sk_i), ek_pk_i, n0, rec)).
+
+let UnsafeResponderNoValidate(spk_sk_r: scalar_t) =
+  !
+  in(net, (ik_pk_i: dh_pk_t, ek_pk_i: dh_pk_t, n0: nonce_t, rec: bitstring));
+  (* BUG: validate_x25519(ek_pk_i) is OMITTED! *)
+  new tok: bitstring;
+  event RespSeenWireEK(ek_pk_i, tok);
+  let dh1 = dh_raw(spk_sk_r, ik_pk_i) in
+  let dh2 = dh_raw(spk_sk_r, ek_pk_i) in
+  let rkf = init_rkf(LBL_INIT, dh1, dh2) in
+  let rks = init_rks(LBL_INIT, dh1, dh2) in
+  let mk = init_mk(LBL_INIT, dh1, dh2) in
+  let pt0 = ctx_open(LBL_CTX, mk, n0, rec) in
+  new sid_local: bitstring;
+  event SessionConfirmedKey(ek_pk_i, sid_local, rkf, rks).
+
+process
+  new ik_sk_i: scalar_t;
+  new spk_sk_r: scalar_t;
+  out(net, (dh_pk(ik_sk_i), dh_pk(spk_sk_r)));
+  (
+    HonestInitiator(ik_sk_i, dh_pk(spk_sk_r))
+  | UnsafeResponderNoValidate(spk_sk_r)
+  )

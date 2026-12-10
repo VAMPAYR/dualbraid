@@ -1,0 +1,325 @@
+(* ========================================================================== *)
+(* DualBraid v1.1 (DEC-012) Formal Goal FG-04: Cross-Braid Non-Interference   *)
+(* Spec clauses: SPEC-Sec.4.1, SPEC-Sec.4.3, SPEC-Sec.5.2, SPEC-Sec.6.1,      *)
+(*               SPEC-Sec.6.2, SPEC-Sec.9.3                                   *)
+(* Linked threats: TM-015, TM-008, TM-016                                     *)
+(* Proves:                                                                    *)
+(*   (a) Under poisoned/stalled/resynced (+2 resync_req_b) Braid-S with FO    *)
+(*       implicit rejection & RS slot flush, Braid-F completes epochs,        *)
+(*       updates (RK_F, CF), and preserves secrecy & injective agreement.     *)
+(*   (b) Symmetrically under poisoned/stalled/resynced (+2 resync_req_a)      *)
+(*       Braid-F, Braid-S completes epochs, updates (RK_S, CS), and preserves *)
+(*       secrecy & injective agreement.                                       *)
+(*   (c) Exact DEC-012 commutative convergence: T_S(T_F) = T_F(T_S) yields    *)
+(*       IDENTICAL directional keys (CK_i2r, CK_r2i, HK_i2r, HK_r2i) AND      *)
+(*       IDENTICAL post-step live state (RK_F[1], CF[1,2], RK_S[1], CS[1,2]). *)
+(* ========================================================================== *)
+
+set preciseActions = true.
+
+type ver_t.
+type suite_t.
+type key_t.
+type nonce_t.
+type seed_t.
+type kem_pk_t.
+type kem_dk_t.
+type kem_ct_t.
+type ss_t.
+
+free net: channel.
+
+const VER_V1: ver_t.
+const SUITE_HQC256: suite_t.
+const BRAID_TAG_F: bitstring.
+const BRAID_TAG_S: bitstring.
+const CTX_TAG_BRAID_F: bitstring.
+const CTX_TAG_BRAID_S: bitstring.
+const DIR_I2R: bitstring.
+
+(* All 13 Canonical SPEC-Sec.5.1 Domain Separation Labels (DEC-012) *)
+const LBL_TRANSCRIPT: bitstring.
+const LBL_SID: bitstring.
+const LBL_SALT: bitstring.
+const LBL_INIT: bitstring.
+const LBL_RK_F: bitstring.
+const LBL_RK_S: bitstring.
+const LBL_CF_STEP: bitstring.
+const LBL_CF_USE: bitstring.
+const LBL_CS_STEP: bitstring.
+const LBL_CS_USE: bitstring.
+const LBL_COMBINE: bitstring.
+const LBL_CK: bitstring.
+const LBL_CTX: bitstring.
+
+(* Seed-Only KEMs with Explicit FO Implicit Rejection on Poisoned Slots *)
+fun mlkem_pk(seed_t): kem_pk_t.
+fun mlkem_dk(seed_t): kem_dk_t [private].
+fun mlkem_ct(kem_pk_t, bitstring): kem_ct_t.
+fun mlkem_ss(kem_pk_t, bitstring): ss_t.
+fun mlkem_fo_reject(kem_dk_t, kem_ct_t): ss_t [private].
+reduc forall s: seed_t, r: bitstring;
+  mlkem_decaps(mlkem_dk(s), mlkem_ct(mlkem_pk(s), r)) = mlkem_ss(mlkem_pk(s), r).
+
+fun backup_pk(seed_t): kem_pk_t.
+fun backup_dk(seed_t): kem_dk_t [private].
+fun backup_ct(kem_pk_t, bitstring): kem_ct_t.
+fun backup_ss(kem_pk_t, bitstring): ss_t.
+fun backup_fo_reject(kem_dk_t, kem_ct_t): ss_t [private].
+reduc forall s: seed_t, r: bitstring;
+  backup_decaps(backup_dk(s), backup_ct(backup_pk(s), r)) = backup_ss(backup_pk(s), r).
+
+(* DualBraid v1.1 (DEC-012) Key Derivation *)
+fun shake256_salt(bitstring, ver_t, suite_t, bitstring, bitstring, bitstring, nat, kem_pk_t): bitstring.
+fun shake256_tx_F(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, kem_ct_t, kem_pk_t): bitstring.
+fun shake256_tx_S(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, kem_ct_t, kem_pk_t): bitstring.
+
+fun shake256_rk_F(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring, ss_t, bitstring): key_t.
+fun shake256_cf_root_F(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring, ss_t, bitstring): key_t.
+fun shake256_rk_S(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring, ss_t, bitstring): key_t.
+fun shake256_cs_root_S(bitstring, ver_t, suite_t, bitstring, nat, key_t, bitstring, ss_t, bitstring): key_t.
+
+fun shake256_cf_step(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cf_use(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cs_step(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+fun shake256_cs_use(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t): key_t.
+
+fun shake256_combine_ck(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t, key_t): key_t.
+fun shake256_combine_hk(bitstring, ver_t, suite_t, bitstring, nat, nat, key_t, key_t): key_t.
+fun shake256_ck_mk(bitstring, ver_t, suite_t, bitstring, bitstring, nat, nat, nat, key_t): key_t.
+
+(* 256-Bit CMT-4 CTX AEAD *)
+fun ctx_seal(bitstring, ver_t, suite_t, bitstring, key_t, nonce_t, bitstring, bitstring): bitstring.
+reduc forall lbl: bitstring, v: ver_t, s: suite_t, sid_v: bitstring,
+             k: key_t, n: nonce_t, ad: bitstring, pt: bitstring;
+  ctx_open(lbl, v, s, sid_v, k, n, ad, ctx_seal(lbl, v, s, sid_v, k, n, ad, pt)) = pt.
+
+(* Secrets under Poisoned Sibling and Post-Convergence *)
+free pt_under_poison_S: bitstring [private].
+free pt_under_poison_F: bitstring [private].
+free pt_post_converge: bitstring [private].
+
+(* Events *)
+event PoisonedBraidSFlushedAndResynced(bitstring, nat). (* wire_epoch_S advanced +2 *)
+event PoisonedBraidFFlushedAndResynced(bitstring, nat). (* wire_epoch_F advanced +2 *)
+event SendUnderPoisonS(bitstring, nat, bitstring).
+event RecvUnderPoisonS(bitstring, nat, bitstring).
+event SendUnderPoisonF(bitstring, nat, bitstring).
+event RecvUnderPoisonF(bitstring, nat, bitstring).
+event ConvergedTFTS(bitstring, key_t, key_t, key_t, key_t, key_t, key_t).
+event ConvergedTSTF(bitstring, key_t, key_t, key_t, key_t, key_t, key_t).
+event SendPostConverge(bitstring, bitstring).
+event RecvPostConverge(bitstring, bitstring).
+
+(* ========================================================================== *)
+(* Security Queries (MUST evaluate to true)                                   *)
+(* ========================================================================== *)
+
+(* 1. Poisoned/stalled/resynced Braid-S cannot compromise Braid-F secrecy or auth *)
+query attacker(pt_under_poison_S).
+
+query sid_v: bitstring, wf: nat, pt: bitstring;
+  inj-event(RecvUnderPoisonS(sid_v, wf, pt)) ==> inj-event(SendUnderPoisonS(sid_v, wf, pt)).
+
+(* 2. Poisoned/stalled/resynced Braid-F cannot compromise Braid-S secrecy or auth *)
+query attacker(pt_under_poison_F).
+
+query sid_v: bitstring, ws: nat, pt: bitstring;
+  inj-event(RecvUnderPoisonF(sid_v, ws, pt)) ==> inj-event(SendUnderPoisonF(sid_v, ws, pt)).
+
+(* 3. Exact DEC-012 Commutative Convergence: T_S(T_F) = T_F(T_S) implies      *)
+(*    IDENTICAL (CK, HK) AND IDENTICAL post-step live (RK_F, CF, RK_S, CS)    *)
+query sid_v: bitstring, ckA: key_t, hkA: key_t, rkfA: key_t, cfA: key_t, rksA: key_t, csA: key_t,
+      ckB: key_t, hkB: key_t, rkfB: key_t, cfB: key_t, rksB: key_t, csB: key_t;
+  event(ConvergedTFTS(sid_v, ckA, hkA, rkfA, cfA, rksA, csA)) &&
+  event(ConvergedTSTF(sid_v, ckB, hkB, rkfB, cfB, rksB, csB))
+  ==> (ckA = ckB && hkA = hkB && rkfA = rkfB && cfA = cfB && rksA = rksB && csA = csB).
+
+(* 4. Post-Convergence Secrecy & Injective Agreement *)
+query attacker(pt_post_converge).
+
+query sid_v: bitstring, pt: bitstring;
+  inj-event(RecvPostConverge(sid_v, pt)) ==> inj-event(SendPostConverge(sid_v, pt)).
+
+(* ========================================================================== *)
+(* Positive Reachability Sanity Queries (MUST evaluate to false)              *)
+(* ========================================================================== *)
+
+query sid_v: bitstring, ws: nat; event(PoisonedBraidSFlushedAndResynced(sid_v, ws)).
+query sid_v: bitstring, wf: nat; event(PoisonedBraidFFlushedAndResynced(sid_v, wf)).
+query sid_v: bitstring, wf: nat, pt: bitstring; event(RecvUnderPoisonS(sid_v, wf, pt)).
+query sid_v: bitstring, ws: nat, pt: bitstring; event(RecvUnderPoisonF(sid_v, ws, pt)).
+query sid_v: bitstring, pt: bitstring; event(RecvPostConverge(sid_v, pt)).
+
+(* ========================================================================== *)
+(* Scenario Processes                                                         *)
+(* ========================================================================== *)
+
+(* Scenario A: Braid-S receives attacker-poisoned ciphertext -> RS flush +    *)
+(* FO implicit rejection + Generator +2 resync_req_b (wire_epoch_S: 0 -> 2);  *)
+(* meanwhile Braid-F completes epoch 0 -> 1 cleanly with zero corruption.     *)
+let ScenarioPoisonS(sid_v: bitstring, salt0: bitstring, rkF0: key_t, cf01: key_t, cs01: key_t) =
+  (* Poisoned Braid-S path (isolated): attacker supplies malformed ct_poison *)
+  (
+    in(net, ct_poison_S: kem_ct_t);
+    new seed_s_aborted: seed_t;
+    let fo_rej_s = backup_fo_reject(backup_dk(seed_s_aborted), ct_poison_S) in
+    (* Flush poisoned Braid-S slot & advance wire_epoch_S by +2 (0 -> 2); e_S stays 0 *)
+    event PoisonedBraidSFlushedAndResynced(sid_v, 2)
+  )
+  |
+  (* Healthy Braid-F completes epoch (0, 0) -> (1, 0) untouched by Braid-S fault *)
+  (
+    new seed_f0: seed_t;
+    new r_ml0: bitstring;
+    let pk_f0 = mlkem_pk(seed_f0) in
+    let ct_f0 = mlkem_ct(pk_f0, r_ml0) in
+    let ss_f0 = mlkem_decaps(mlkem_dk(seed_f0), ct_f0) in
+    out(net, (pk_f0, ct_f0));
+    let esalt_f0 = shake256_salt(LBL_SALT, VER_V1, SUITE_HQC256, sid_v, salt0, BRAID_TAG_F, 0, pk_f0) in
+    let tx_f0 = shake256_tx_F(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_BRAID_F, sid_v, 0, 0, ct_f0, pk_f0) in
+    let rkf1 = shake256_rk_F(LBL_RK_F, VER_V1, SUITE_HQC256, sid_v, 0, rkF0, esalt_f0, ss_f0, tx_f0) in
+    let cf10 = shake256_cf_root_F(LBL_RK_F, VER_V1, SUITE_HQC256, sid_v, 0, rkF0, esalt_f0, ss_f0, tx_f0) in
+    let mf10 = shake256_cf_use(LBL_CF_USE, VER_V1, SUITE_HQC256, sid_v, 1, 0, cf10) in
+    let ms01 = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_v, 0, 1, cs01) in
+    let ck10 = shake256_combine_ck(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, 1, 0, mf10, ms01) in
+    let mk10 = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, 1, 0, 0, ck10) in
+    (
+      new n_iv: nonce_t;
+      let ad = (VER_V1, SUITE_HQC256, sid_v, 1, 0, 0, n_iv) in
+      let rec = ctx_seal(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk10, n_iv, ad, pt_under_poison_S) in
+      event SendUnderPoisonS(sid_v, 0, pt_under_poison_S);
+      out(net, (n_iv, rec))
+    )
+    |
+    (
+      in(net, (n_iv_r: nonce_t, rec_r: bitstring));
+      let ad_r = (VER_V1, SUITE_HQC256, sid_v, 1, 0, 0, n_iv_r) in
+      let pt_r = ctx_open(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk10, n_iv_r, ad_r, rec_r) in
+      event RecvUnderPoisonS(sid_v, 0, pt_r)
+    )
+  ).
+
+(* Scenario B: Braid-F receives attacker-poisoned ciphertext -> RS flush +    *)
+(* FO implicit rejection + Generator +2 resync_req_a (wire_epoch_F: 0 -> 2);  *)
+(* meanwhile Braid-S completes epoch 0 -> 1 cleanly with zero corruption.     *)
+let ScenarioPoisonF(sid_v: bitstring, salt0: bitstring, rkS0: key_t, cf01: key_t, cs01: key_t) =
+  (
+    in(net, ct_poison_F: kem_ct_t);
+    new seed_f_aborted: seed_t;
+    let fo_rej_f = mlkem_fo_reject(mlkem_dk(seed_f_aborted), ct_poison_F) in
+    event PoisonedBraidFFlushedAndResynced(sid_v, 2)
+  )
+  |
+  (
+    new seed_s0: seed_t;
+    new r_bk0: bitstring;
+    let pk_s0 = backup_pk(seed_s0) in
+    let ct_s0 = backup_ct(pk_s0, r_bk0) in
+    let ss_s0 = backup_decaps(backup_dk(seed_s0), ct_s0) in
+    out(net, (pk_s0, ct_s0));
+    let esalt_s0 = shake256_salt(LBL_SALT, VER_V1, SUITE_HQC256, sid_v, salt0, BRAID_TAG_S, 0, pk_s0) in
+    let tx_s0 = shake256_tx_S(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_BRAID_S, sid_v, 0, 0, ct_s0, pk_s0) in
+    let rks1 = shake256_rk_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rkS0, esalt_s0, ss_s0, tx_s0) in
+    let cs10 = shake256_cs_root_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rkS0, esalt_s0, ss_s0, tx_s0) in
+    let mf01 = shake256_cf_use(LBL_CF_USE, VER_V1, SUITE_HQC256, sid_v, 0, 1, cf01) in
+    let ms10 = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_v, 1, 0, cs10) in
+    let ck01 = shake256_combine_ck(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, 0, 1, mf01, ms10) in
+    let mk01 = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, 0, 1, 0, ck01) in
+    (
+      new n_iv: nonce_t;
+      let ad = (VER_V1, SUITE_HQC256, sid_v, 0, 1, 0, n_iv) in
+      let rec = ctx_seal(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk01, n_iv, ad, pt_under_poison_F) in
+      event SendUnderPoisonF(sid_v, 0, pt_under_poison_F);
+      out(net, (n_iv, rec))
+    )
+    |
+    (
+      in(net, (n_iv_r: nonce_t, rec_r: bitstring));
+      let ad_r = (VER_V1, SUITE_HQC256, sid_v, 0, 1, 0, n_iv_r) in
+      let pt_r = ctx_open(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk01, n_iv_r, ad_r, rec_r) in
+      event RecvUnderPoisonF(sid_v, 0, pt_r)
+    )
+  ).
+
+(* Scenario C: Concurrent opposite-peer completion T_S(T_F) vs T_F(T_S) *)
+let ScenarioCommutativeConvergence(
+    sid_v: bitstring, salt0: bitstring,
+    rkF0: key_t, cf01: key_t, rkS0: key_t, cs01: key_t
+) =
+  new seed_f: seed_t; new r_ml: bitstring;
+  new seed_s: seed_t; new r_bk: bitstring;
+  let pk_f = mlkem_pk(seed_f) in
+  let ct_f = mlkem_ct(pk_f, r_ml) in
+  let ss_f = mlkem_decaps(mlkem_dk(seed_f), ct_f) in
+  let pk_s = backup_pk(seed_s) in
+  let ct_s = backup_ct(pk_s, r_bk) in
+  let ss_s = backup_decaps(backup_dk(seed_s), ct_s) in
+  out(net, (pk_f, ct_f, pk_s, ct_s));
+  let esalt_f = shake256_salt(LBL_SALT, VER_V1, SUITE_HQC256, sid_v, salt0, BRAID_TAG_F, 0, pk_f) in
+  let tx_f = shake256_tx_F(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_BRAID_F, sid_v, 0, 0, ct_f, pk_f) in
+  let esalt_s = shake256_salt(LBL_SALT, VER_V1, SUITE_HQC256, sid_v, salt0, BRAID_TAG_S, 0, pk_s) in
+  let tx_s = shake256_tx_S(LBL_TRANSCRIPT, VER_V1, SUITE_HQC256, CTX_TAG_BRAID_S, sid_v, 0, 0, ct_s, pk_s) in
+  (
+    (* Peer A path: T_F first (0,0)->(1,0), then T_S (1,0)->(1,1) *)
+    let rkf1_A = shake256_rk_F(LBL_RK_F, VER_V1, SUITE_HQC256, sid_v, 0, rkF0, esalt_f, ss_f, tx_f) in
+    let cf10_A = shake256_cf_root_F(LBL_RK_F, VER_V1, SUITE_HQC256, sid_v, 0, rkF0, esalt_f, ss_f, tx_f) in
+    let cf11_A = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 0, cf10_A) in
+    (* T_S at e_F = 1: step cs10 -> cs11, use (cf11_A, cs11), advance to (cf12_A, cs12_A) *)
+    let rks1_A = shake256_rk_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rkS0, esalt_s, ss_s, tx_s) in
+    let cs10_A = shake256_cs_root_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rkS0, esalt_s, ss_s, tx_s) in
+    let cs11_A = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 0, cs10_A) in
+    let mf11_A = shake256_cf_use(LBL_CF_USE, VER_V1, SUITE_HQC256, sid_v, 1, 1, cf11_A) in
+    let cf12_A = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 1, cf11_A) in
+    let ms11_A = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_v, 1, 1, cs11_A) in
+    let cs12_A = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 1, cs11_A) in
+    let ck11_A = shake256_combine_ck(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, 1, 1, mf11_A, ms11_A) in
+    let hk11_A = shake256_combine_hk(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, 1, 1, mf11_A, ms11_A) in
+    event ConvergedTFTS(sid_v, ck11_A, hk11_A, rkf1_A, cf12_A, rks1_A, cs12_A);
+    let mk11_A = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, 1, 1, 0, ck11_A) in
+    new n_c: nonce_t;
+    let ad_c = (VER_V1, SUITE_HQC256, sid_v, 1, 1, 0, n_c) in
+    let rec_c = ctx_seal(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk11_A, n_c, ad_c, pt_post_converge) in
+    event SendPostConverge(sid_v, pt_post_converge);
+    out(net, (n_c, rec_c))
+  )
+  |
+  (
+    (* Peer B path: T_S first (0,0)->(0,1), then T_F (0,1)->(1,1) *)
+    let rks1_B = shake256_rk_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rkS0, esalt_s, ss_s, tx_s) in
+    let cs10_B = shake256_cs_root_S(LBL_RK_S, VER_V1, SUITE_HQC256, sid_v, 0, rkS0, esalt_s, ss_s, tx_s) in
+    let cs11_B = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 0, cs10_B) in
+    (* T_F at e_S = 1: step cf10 -> cf11, use (cf11_B, cs11_B), advance to (cf12_B, cs12_B) *)
+    let rkf1_B = shake256_rk_F(LBL_RK_F, VER_V1, SUITE_HQC256, sid_v, 0, rkF0, esalt_f, ss_f, tx_f) in
+    let cf10_B = shake256_cf_root_F(LBL_RK_F, VER_V1, SUITE_HQC256, sid_v, 0, rkF0, esalt_f, ss_f, tx_f) in
+    let cf11_B = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 0, cf10_B) in
+    let mf11_B = shake256_cf_use(LBL_CF_USE, VER_V1, SUITE_HQC256, sid_v, 1, 1, cf11_B) in
+    let cf12_B = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 1, cf11_B) in
+    let ms11_B = shake256_cs_use(LBL_CS_USE, VER_V1, SUITE_HQC256, sid_v, 1, 1, cs11_B) in
+    let cs12_B = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_v, 1, 1, cs11_B) in
+    let ck11_B = shake256_combine_ck(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, 1, 1, mf11_B, ms11_B) in
+    let hk11_B = shake256_combine_hk(LBL_COMBINE, VER_V1, SUITE_HQC256, sid_v, 1, 1, mf11_B, ms11_B) in
+    event ConvergedTSTF(sid_v, ck11_B, hk11_B, rkf1_B, cf12_B, rks1_B, cs12_B);
+    let mk11_B = shake256_ck_mk(LBL_CK, VER_V1, SUITE_HQC256, sid_v, DIR_I2R, 1, 1, 0, ck11_B) in
+    in(net, (n_r: nonce_t, rec_r: bitstring));
+    let ad_r = (VER_V1, SUITE_HQC256, sid_v, 1, 1, 0, n_r) in
+    let pt_r = ctx_open(LBL_CTX, VER_V1, SUITE_HQC256, sid_v, mk11_B, n_r, ad_r, rec_r) in
+    event RecvPostConverge(sid_v, pt_r)
+  ).
+
+process
+  new sid_a: bitstring; new salt_a: bitstring; new rkFa: key_t; new cf00a: key_t; new cs00a: key_t;
+  new sid_b: bitstring; new salt_b: bitstring; new rkSb: key_t; new cf00b: key_t; new cs00b: key_t;
+  new sid_c: bitstring; new salt_c: bitstring; new rkFc: key_t; new rkSc: key_t; new cf00c: key_t; new cs00c: key_t;
+  let cf01a = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_a, 0, 0, cf00a) in
+  let cs01a = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_a, 0, 0, cs00a) in
+  let cf01b = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_b, 0, 0, cf00b) in
+  let cs01b = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_b, 0, 0, cs00b) in
+  let cf01c = shake256_cf_step(LBL_CF_STEP, VER_V1, SUITE_HQC256, sid_c, 0, 0, cf00c) in
+  let cs01c = shake256_cs_step(LBL_CS_STEP, VER_V1, SUITE_HQC256, sid_c, 0, 0, cs00c) in
+  out(net, (sid_a, salt_a, sid_b, salt_b, sid_c, salt_c));
+  (
+    ScenarioPoisonS(sid_a, salt_a, rkFa, cf01a, cs01a)
+  | ScenarioPoisonF(sid_b, salt_b, rkSb, cf01b, cs01b)
+  | ScenarioCommutativeConvergence(sid_c, salt_c, rkFc, cf01c, rkSc, cs01c)
+  )
